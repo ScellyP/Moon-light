@@ -1,0 +1,430 @@
+/* ============================================================================
+   Podcast channels: the "Podcast channels" shelf on Home, a channel's page, and the questions around them
+   ============================================================================
+   YouTube channels followed like podcast shows. The native half is Podcasts.kt (PodcastManager), reached through
+   window.AndroidBridge; this file only shows what it hands over and passes the person's choices back.
+
+     Home shelf        one round channel icon per channel (name under it), like the playlists above it, and a dashed
+                       "Add channel" circle at the end.
+     Channel page      opens when a channel is tapped: the "Notify me of new videos" switch, a "check now" button, and
+                       the channel's videos as full 16:9 thumbnails (nothing cropped), each with its state:
+                       NEW / Download, Waiting / Downloading, Play + Delete (downloaded), or the error + Retry.
+     Add a channel     a box asking for a link or @name; the answer comes back through window.onPodcastAdded.
+     Finished episode  when a downloaded episode plays to its end (NovelAudio calls window.onPodcastEpisodeEnded) a
+                       popup asks whether to delete it.
+
+   Native -> page: window.onPodcastChanged(libraryChanged), onPodcastAdded(ok, message), onPodcastChecked(count).
+   Downloaded episodes are registered with NovelAudio.registerPodcastTracks(): playable, but not part of the music
+   library (not in All songs, Search, playlists or Recently played).
+
+   window.PodcastsUI = { refresh(), openChannel(id), closePage(), back() }   back() = true when it closed something.
+   ========================================================================= */
+(function (root) {
+  'use strict';
+
+  const doc = root.document;
+  if (!doc) return;
+  const shelf = doc.getElementById('sp-shelf-podcasts-row');
+  if (!shelf) return;
+
+  const $ = (id) => doc.getElementById(id);
+  const bridge = () => root.AndroidBridge || null;
+  const audio = () => root.NovelAudio || null;
+
+  let data = { channels: [] };
+  let openId = null;                 // the channel whose page is open
+  let checking = false;
+  let confirmDone = null;            // closes the question box (called with nothing: counts as "no")
+  const images = new Map();          // "c:<channel id>" / "v:<video id>" -> data: URI (only pictures that arrived)
+  const endedQueue = [];             // finished episodes waiting for their "delete it?" question
+
+  function el(tag, cls, text) {
+    const n = doc.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+  function button(cls, label, text) {
+    const b = el('button', cls, text);
+    b.type = 'button';
+    if (label) b.setAttribute('aria-label', label);
+    return b;
+  }
+  function icon(id) {
+    const svg = doc.createElementNS ? doc.createElementNS('http://www.w3.org/2000/svg', 'svg') : el('svg');
+    svg.setAttribute('class', 'ico');
+    const use = doc.createElementNS ? doc.createElementNS('http://www.w3.org/2000/svg', 'use') : el('use');
+    use.setAttribute('href', '#' + id);
+    svg.appendChild(use);
+    return svg;
+  }
+  function toast(message) {
+    if (root.SongMenu && root.SongMenu.toast) root.SongMenu.toast(message);
+  }
+
+  /* ---- pure helpers (the tests run these) ---- */
+  const channelOf = (id) => data.channels.find((c) => c.id === id) || null;
+  const episodes = (ch) => (Array.isArray(ch && ch.eps) ? ch.eps.slice().sort((a, b) => (b.p || 0) - (a.p || 0)) : []);
+  const newCount = (ch) => episodes(ch).filter((e) => e.s === 'new').length;
+  const initialOf = (name) => (String(name || '').trim().charAt(0) || '?').toUpperCase();
+
+  function metaText(ep) {
+    const when = ep.p ? new Date(ep.p).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    const state = { queued: 'Waiting\u2026', downloading: 'Downloading\u2026', done: 'Downloaded', failed: ep.m ? 'Failed: ' + ep.m : 'Failed' }[ep.s] || '';
+    return [when, state].filter(Boolean).join(' \u00b7 ');
+  }
+
+  /* ---- reading what the native side has ---- */
+  function read() {
+    try {
+      const b = bridge();
+      if (b && b.podcastList) data = JSON.parse(b.podcastList()) || { channels: [] };
+    } catch (e) { /* keep what is shown */ }
+    if (!data || !Array.isArray(data.channels)) data = { channels: [] };
+  }
+  function image(key) {
+    if (images.has(key)) return images.get(key);
+    let uri = '';
+    try { const b = bridge(); if (b && b.podcastImage) uri = b.podcastImage(key) || ''; } catch (e) { uri = ''; }
+    if (uri) images.set(key, uri);
+    return uri;
+  }
+
+  // The downloaded episodes can be played: tell the player about them (channel by channel, newest first).
+  function register() {
+    const a = audio();
+    if (!a || !a.registerPodcastTracks) return;
+    const list = [];
+    data.channels.forEach((ch) => {
+      episodes(ch).forEach((ep) => {
+        if (ep.s === 'done' && ep.path) list.push({ path: ep.path, title: ep.t, artist: ch.name, channelId: ch.id });
+      });
+    });
+    try { a.registerPodcastTracks(list); } catch (e) { /* the player is not ready yet */ }
+  }
+
+  /* ---- the Home shelf ---- */
+  function makeIcon(ch, cls) {
+    const box = el('div', cls || 'pc-icon');
+    const uri = image('c:' + ch.id);
+    if (uri) {
+      const img = el('img');
+      img.src = uri;
+      img.alt = '';
+      box.appendChild(img);
+    } else {
+      box.appendChild(el('span', 'pc-initial', initialOf(ch.name)));
+    }
+    return box;
+  }
+
+  function renderShelf() {
+    shelf.textContent = '';
+    data.channels.forEach((ch) => {
+      const card = el('div', 'sp-card pc-card');
+      card.setAttribute('data-pc-channel', ch.id);
+      const main = button('sp-card-main', ch.name);
+      const iconBox = makeIcon(ch);
+      const count = newCount(ch);
+      if (count > 0) iconBox.appendChild(el('span', 'pc-badge', String(count)));
+      main.appendChild(iconBox);
+      main.appendChild(el('span', 'sp-card-name', ch.name));
+      main.addEventListener('click', () => openChannel(ch.id));
+      card.appendChild(main);
+      shelf.appendChild(card);
+    });
+    const add = el('div', 'sp-card pc-card pc-card-new');
+    add.setAttribute('data-pc-add', '1');
+    const main = button('sp-card-main', 'Add channel');
+    const circle = el('div', 'pc-icon');
+    circle.appendChild(icon('i-plus'));
+    main.appendChild(circle);
+    main.appendChild(el('span', 'sp-card-name', 'Add channel'));
+    main.addEventListener('click', openAdd);
+    add.appendChild(main);
+    shelf.appendChild(add);
+  }
+
+  /* ---- a channel's page ---- */
+  function episodeCard(ch, ep) {
+    const card = el('div', 'pc-ep ' + (ep.s || 'idle'));
+    card.setAttribute('data-pc-video', ep.v);
+    const thumb = el('div', 'pc-thumb');
+    const uri = image('v:' + ep.v);
+    if (uri) {
+      const img = el('img');
+      img.src = uri;
+      img.alt = '';
+      thumb.appendChild(img);
+    }
+    if (ep.s === 'new') thumb.appendChild(el('span', 'pc-tag', 'NEW'));
+    if (ep.s === 'done') thumb.addEventListener('click', () => play(ep));
+    card.appendChild(thumb);
+    card.appendChild(el('div', 'pc-ep-title', ep.t));
+    card.appendChild(el('div', 'pc-ep-meta' + (ep.s === 'failed' ? ' failed' : ''), metaText(ep)));
+
+    const actions = el('div', 'pc-ep-actions');
+    if (ep.s === 'done') {
+      const playBtn = button('pc-btn-main', 'Play', 'Play');
+      playBtn.addEventListener('click', () => play(ep));
+      const del = button('pc-btn-ghost', 'Delete this episode');
+      del.appendChild(icon('i-trash'));
+      del.appendChild(doc.createTextNode('Delete'));
+      del.addEventListener('click', () => askDelete(ch, ep));
+      actions.appendChild(playBtn);
+      actions.appendChild(del);
+    } else if (ep.s === 'queued' || ep.s === 'downloading') {
+      const busy = button('pc-btn-main', ep.s === 'queued' ? 'Waiting to download' : 'Downloading', ep.s === 'queued' ? 'Waiting\u2026' : 'Downloading\u2026');
+      busy.disabled = true;
+      actions.appendChild(busy);
+    } else {
+      const get = button('pc-btn-main', 'Download', ep.s === 'failed' ? 'Retry' : 'Download');
+      get.addEventListener('click', () => download(ch, ep));
+      actions.appendChild(get);
+    }
+    card.appendChild(actions);
+    return card;
+  }
+
+  function renderPage() {
+    const ch = openId ? channelOf(openId) : null;
+    if (!ch) return closePage();
+    const top = $('pc-page-icon');
+    top.textContent = '';
+    const uri = image('c:' + ch.id);
+    if (uri) {
+      const img = el('img');
+      img.src = uri;
+      img.alt = '';
+      top.appendChild(img);
+    } else {
+      top.appendChild(el('span', 'pc-initial', initialOf(ch.name)));
+    }
+    $('pc-page-title').textContent = ch.name;
+    $('pc-page-notify').checked = !!ch.notify;
+    const list = $('pc-page-list');
+    list.textContent = '';
+    const eps = episodes(ch);
+    if (!eps.length) list.appendChild(el('div', 'pc-empty', 'No videos yet. New uploads will show up here.'));
+    eps.forEach((ep) => list.appendChild(episodeCard(ch, ep)));
+  }
+
+  function render() {
+    renderShelf();
+    if (openId) renderPage();
+  }
+
+  function refresh() {
+    read();
+    register();
+    render();
+  }
+
+  function openChannel(id) {
+    if (!channelOf(id)) return false;
+    openId = id;
+    renderPage();
+    $('pc-page-layer').classList.remove('hidden');
+    return true;
+  }
+  function closePage() {
+    openId = null;
+    const layer = $('pc-page-layer');
+    if (layer) layer.classList.add('hidden');
+    return true;
+  }
+
+  /* ---- actions ---- */
+  function download(ch, ep) {
+    const b = bridge();
+    if (!b || !b.podcastDownload) return toast('Downloading only works in the installed app.');
+    let ok = false;
+    try { ok = b.podcastDownload(ch.id, ep.v); } catch (e) { ok = false; }
+    if (!ok) toast('That episode is already downloading or downloaded.');
+    read();
+    render();
+  }
+
+  function play(ep) {
+    const a = audio();
+    if (!a || !a.playPodcast) return;
+    if (a.playPodcast(ep.path)) {
+      closePage();
+    } else {
+      toast('Could not play that episode.');
+    }
+  }
+
+  function removeEpisodeFile(ch, ep) {
+    const b = bridge();
+    try { if (b && b.podcastDeleteEpisode) b.podcastDeleteEpisode(ch.id, ep.v); } catch (e) { /* shown again as downloaded */ }
+    read();
+    register();
+    render();
+  }
+
+  function askDelete(ch, ep) {
+    ask('Delete this episode?', ep.t + '\n\nIt is deleted from your phone. You can download it again later.', [
+      { label: 'Delete', cls: 'pc-btn-danger', run: () => removeEpisodeFile(ch, ep) },
+      { label: 'Keep', cls: 'pc-btn-ghost' },
+    ]);
+  }
+
+  /* ---- the question box ---- */
+  function ask(title, text, buttons) {
+    const layer = $('pc-confirm-layer');
+    const actions = $('pc-confirm-actions');
+    if (!layer || !actions) return false;
+    $('pc-confirm-title').textContent = title;
+    $('pc-confirm-text').textContent = text;
+    actions.textContent = '';
+    const finish = (run) => {
+      layer.classList.add('hidden');
+      confirmDone = null;
+      if (typeof run === 'function') run();
+      showNextEnded();
+    };
+    confirmDone = () => finish(null);
+    buttons.forEach((b) => {
+      const btn = button(b.cls || 'pc-btn-ghost', b.label, b.label);
+      btn.addEventListener('click', () => finish(b.run));
+      actions.appendChild(btn);
+    });
+    layer.classList.remove('hidden');
+    return true;
+  }
+  const questionOpen = () => { const l = $('pc-confirm-layer'); return !!(l && !l.classList.contains('hidden')); };
+
+  // A downloaded episode played to its end: ask whether to delete it (one question at a time).
+  function onEnded(path) {
+    for (const ch of data.channels) {
+      const ep = (ch.eps || []).find((e) => e.path === path && e.s === 'done');
+      if (ep) { endedQueue.push({ ch: ch, ep: ep }); break; }
+    }
+    showNextEnded();
+  }
+  function showNextEnded() {
+    if (questionOpen() || !endedQueue.length) return;
+    const item = endedQueue.shift();
+    ask('Finished listening', '\u201c' + item.ep.t + '\u201d\n\nDelete this episode to free up space?', [
+      { label: 'Delete episode', cls: 'pc-btn-danger', run: () => removeEpisodeFile(item.ch, item.ep) },
+      { label: 'Keep it', cls: 'pc-btn-ghost' },
+    ]);
+  }
+
+  function askRemoveChannel(ch) {
+    const hasFiles = episodes(ch).some((e) => e.s === 'done');
+    const buttons = [];
+    if (hasFiles) {
+      buttons.push({ label: 'Remove and delete episodes', cls: 'pc-btn-danger', run: () => removeChannel(ch, true) });
+      buttons.push({ label: 'Remove, keep the files', cls: 'pc-btn-ghost', run: () => removeChannel(ch, false) });
+    } else {
+      buttons.push({ label: 'Remove channel', cls: 'pc-btn-danger', run: () => removeChannel(ch, false) });
+    }
+    buttons.push({ label: 'Cancel', cls: 'pc-btn-ghost' });
+    ask('Remove ' + ch.name + '?', hasFiles
+      ? 'Downloaded episodes can be deleted from your phone as well.'
+      : 'You can add it again at any time.', buttons);
+  }
+  function removeChannel(ch, deleteFiles) {
+    const b = bridge();
+    try { if (b && b.podcastRemove) b.podcastRemove(ch.id, !!deleteFiles); } catch (e) { /* still listed */ }
+    closePage();
+    read();
+    register();
+    render();
+  }
+
+  /* ---- adding a channel ---- */
+  const addOpen = () => { const l = $('pc-add-layer'); return !!(l && !l.classList.contains('hidden')); };
+  function setStatus(message, isError) {
+    const status = $('pc-add-status');
+    if (!status) return;
+    status.textContent = message || '';
+    status.className = 'pc-dialog-status' + (isError ? ' error' : '');
+  }
+  function openAdd() {
+    const input = $('pc-add-input');
+    if (input) input.value = '';
+    setStatus('', false);
+    const ok = $('pc-add-ok');
+    if (ok) ok.disabled = false;
+    $('pc-add-layer').classList.remove('hidden');
+    if (input && input.focus) input.focus();
+  }
+  function closeAdd() { $('pc-add-layer').classList.add('hidden'); }
+  function submitAdd() {
+    const input = $('pc-add-input');
+    const text = input ? input.value.trim() : '';
+    if (!text) return setStatus('Paste a YouTube channel link or an @name.', true);
+    const b = bridge();
+    if (!b || !b.podcastAdd) return setStatus('Adding channels only works in the installed app.', true);
+    $('pc-add-ok').disabled = true;
+    setStatus('Looking for the channel\u2026', false);
+    try { b.podcastAdd(text); } catch (e) {
+      $('pc-add-ok').disabled = false;
+      setStatus('Could not add that channel.', true);
+    }
+  }
+
+  function checkNow() {
+    const b = bridge();
+    if (checking || !b || !b.podcastCheckNow) return;
+    checking = true;
+    $('pc-page-check').disabled = true;
+    try { b.podcastCheckNow(); } catch (e) { checking = false; $('pc-page-check').disabled = false; }
+  }
+
+  /* ---- wiring ---- */
+  function bind() {
+    $('pc-page-back').addEventListener('click', closePage);
+    $('pc-page-check').addEventListener('click', checkNow);
+    $('pc-page-notify').addEventListener('change', () => {
+      const ch = channelOf(openId);
+      if (!ch) return;
+      const on = $('pc-page-notify').checked;
+      try { const b = bridge(); if (b && b.podcastSetNotify) b.podcastSetNotify(ch.id, on); } catch (e) { /* unchanged */ }
+      ch.notify = on;
+      toast(on ? 'You will be notified of new videos.' : 'Notifications for this channel are off.');
+    });
+    $('pc-page-remove').addEventListener('click', () => { const ch = channelOf(openId); if (ch) askRemoveChannel(ch); });
+    $('pc-add-cancel').addEventListener('click', closeAdd);
+    $('pc-add-ok').addEventListener('click', submitAdd);
+    $('pc-add-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitAdd(); });
+    $('pc-add-layer').addEventListener('click', (e) => { if (e.target === $('pc-add-layer')) closeAdd(); });
+    $('pc-confirm-layer').addEventListener('click', (e) => { if (e.target === $('pc-confirm-layer') && confirmDone) confirmDone(); });
+  }
+
+  function back() {
+    if (questionOpen()) { if (confirmDone) confirmDone(); return true; }
+    if (addOpen()) { closeAdd(); return true; }
+    const layer = $('pc-page-layer');
+    if (layer && !layer.classList.contains('hidden')) { closePage(); return true; }
+    return false;
+  }
+
+  /* ---- native -> page ---- */
+  root.onPodcastChanged = function () { refresh(); };
+  root.onPodcastAdded = function (ok, message) {
+    const addButton = $('pc-add-ok');
+    if (addButton) addButton.disabled = false;
+    if (!ok) return setStatus(message || 'Could not add that channel.', true);
+    closeAdd();
+    refresh();
+    toast('Channel added.');
+  };
+  root.onPodcastChecked = function (count) {
+    checking = false;
+    const check = $('pc-page-check');
+    if (check) check.disabled = false;
+    refresh();
+    toast(count < 0 ? 'Could not check right now.' : count === 0 ? 'No new videos.' : count === 1 ? '1 new video.' : count + ' new videos.');
+  };
+  root.onPodcastEpisodeEnded = onEnded;
+
+  if ($('pc-page-layer') && $('pc-add-layer') && $('pc-confirm-layer')) bind();
+  refresh();
+
+  root.PodcastsUI = { refresh: refresh, openChannel: openChannel, closePage: closePage, back: back, metaText: metaText };
+  if (typeof module !== 'undefined' && module.exports) module.exports = root.PodcastsUI;
+})(typeof window !== 'undefined' ? window : this);

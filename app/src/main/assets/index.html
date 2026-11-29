@@ -1268,6 +1268,73 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: var(--faint); }
 }
 .dupe-link-btn:hover { color: var(--text); }
 
+/* Podcast channels (podcasts.js): the Home shelf, the channel page and its dialogs */
+.pc-card { flex: 0 0 138px; }
+.pc-card .sp-card-main { align-items: center; }
+.pc-icon {
+  position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 14%, var(--bg)); color: var(--text); font: 800 44px/1 var(--font-ui);
+}
+.pc-card .pc-icon { width: 138px; height: 138px; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+.pc-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pc-icon-small { flex: none; width: 40px; height: 40px; font-size: 18px; }
+.pc-card .sp-card-name { max-width: 100%; text-align: center; }
+.pc-badge {
+  position: absolute; top: 6px; right: 6px; min-width: 24px; height: 24px; padding: 0 7px; box-sizing: border-box; border-radius: 12px;
+  background: var(--sp-accent, var(--accent)); color: var(--accent-ink, #0b0d12); font: 800 12px/24px var(--font-ui); text-align: center;
+}
+.pc-card-new .pc-icon { background: none; border: 1.5px dashed color-mix(in srgb, var(--text) 35%, transparent); box-shadow: none; box-sizing: border-box; }
+.pc-card-new .pc-icon .ico { width: 30%; height: 30%; }
+
+#pc-page-layer { position: fixed; inset: 0; z-index: 290; background: var(--sp-bg, var(--bg)); overflow-y: auto; overscroll-behavior: contain;
+  padding-top: var(--status-bar-height, env(safe-area-inset-top, 0px)); color: var(--text); font-family: var(--font-ui); animation: fadeIn .18s ease both; }
+#pc-page-layer.hidden { display: none; }
+#pc-page { box-sizing: border-box; width: 100%; padding: 0 0 calc(24px + env(safe-area-inset-bottom, 0px)); }
+.pc-page-top { display: flex; align-items: center; gap: 12px; padding: 8px 12px; min-height: 56px; }
+.pc-page-top h1 { flex: 1 1 auto; min-width: 0; margin: 0; font: 700 20px/1.2 var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-notify { padding: 6px 20px; }
+.pc-eps { display: flex; flex-direction: column; gap: 22px; padding: 12px 20px 8px; }
+.pc-ep { display: flex; flex-direction: column; gap: 8px; }
+.pc-thumb { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: color-mix(in srgb, var(--text) 10%, var(--bg)); }
+.pc-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.pc-ep.done .pc-thumb { cursor: pointer; }
+.pc-tag { position: absolute; top: 8px; left: 8px; padding: 3px 8px; border-radius: 6px; background: var(--sp-accent, var(--accent)); color: var(--accent-ink, #0b0d12); font: 800 11px/1.2 var(--font-ui); letter-spacing: .06em; }
+.pc-ep-title { font: 700 15px/1.3 var(--font-ui); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pc-ep-meta { font: 400 12.5px/1.35 var(--font-ui); color: var(--sp-sub, var(--muted)); }
+.pc-ep-meta.failed { color: var(--danger, #e77a6a); }
+.pc-ep-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.pc-btn-main, .pc-btn-ghost, .pc-btn-danger {
+  min-height: 40px; padding: 0 18px; border-radius: 999px; cursor: pointer; font: 700 13.5px/1 var(--font-ui);
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+}
+.pc-btn-main { border: 0; background: var(--sp-accent, var(--accent)); color: var(--accent-ink, #0b0d12); }
+.pc-btn-ghost { background: none; color: var(--text); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent); }
+.pc-btn-danger { background: none; color: var(--danger, #e77a6a); border: 1px solid color-mix(in srgb, var(--danger, #e77a6a) 55%, transparent); }
+.pc-btn-main:disabled, .pc-btn-ghost:disabled { opacity: .55; cursor: default; }
+.pc-btn-main:active, .pc-btn-ghost:active, .pc-btn-danger:active { transform: scale(.97); }
+.pc-btn-main .ico, .pc-btn-ghost .ico, .pc-btn-danger .ico { width: 18px; height: 18px; }
+.pc-empty { padding: 28px 4px; text-align: center; color: var(--sp-sub, var(--muted)); font-size: 14px; }
+.pc-remove { display: block; margin: 18px auto 0; padding: 10px 18px; background: none; border: 0; color: var(--danger, #e77a6a); font: 700 13.5px/1 var(--font-ui); cursor: pointer; }
+
+.pc-dialog-layer { position: fixed; inset: 0; z-index: 320; display: flex; align-items: center; justify-content: center; padding: 24px;
+  background: rgba(5,6,9,.75); backdrop-filter: blur(8px); animation: fadeIn .18s ease both; }
+.pc-dialog-layer.hidden { display: none; }
+.pc-dialog-box { width: 100%; max-width: 360px; box-sizing: border-box; background: var(--sp-bg, var(--panel)); border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  border-radius: 16px; padding: 22px 20px 18px; box-shadow: 0 24px 60px rgba(0,0,0,.6); color: var(--text); font-family: var(--font-ui); animation: panelIn .22s var(--ease) both; }
+.pc-dialog-box h3 { margin: 0 0 6px; font: 700 18px/1.25 var(--font-ui); }
+.pc-dialog-sub { margin: 0 0 14px; font-size: 13.5px; line-height: 1.45; color: var(--muted); word-break: break-word; }
+.pc-dialog-box input { width: 100%; box-sizing: border-box; padding: 11px 13px; margin-bottom: 8px; background: color-mix(in srgb, var(--text) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); border-radius: 10px; color: var(--text); font: 600 15px/1.2 var(--font-ui); outline: none; }
+.pc-dialog-box input:focus { border-color: var(--sp-accent, var(--accent)); }
+.pc-dialog-status { min-height: 18px; margin-bottom: 8px; font-size: 13px; color: var(--muted); }
+.pc-dialog-status.error { color: var(--danger, #e77a6a); }
+.pc-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.pc-dialog-stack { flex-direction: column; align-items: stretch; }
+.pc-dialog-stack button { width: 100%; }
+
+/* A podcast's cover is its whole 16:9 thumbnail: shown uncropped wherever the player shows the cover */
+#audio-panel.podcast-art #sp-mini-art img, #audio-panel.podcast-art #sp-sheet-art img, #audio-panel.podcast-art #audio-artwork img { object-fit: contain; }
+
 /* Change dock order dialog (dock-order.js): rows are a fixed 56px high so the drag maths is index * 56, like the song editor */
 #dock-order-layer {
   position: fixed; inset: 0; z-index: 310;
@@ -3740,6 +3807,10 @@ body.settings-open #srch-input { pointer-events: none; }
             <h2 id="audio-playlists-heading">Constellations</h2>
             <div id="sp-shelf-lists-row" class="sp-shelf-row"></div>
           </section>
+          <section id="sp-shelf-podcasts" class="sp-shelf" aria-label="Podcast channels">
+            <h2>Podcast channels</h2>
+            <div id="sp-shelf-podcasts-row" class="sp-shelf-row"></div>
+          </section>
           <!-- Playlist selector. The old dropdown button stays in the DOM
                because audio-player.js drives it (label/count/swipe); the kit
                hides it and shows the list as rows. Selecting an item never
@@ -4193,6 +4264,45 @@ body.settings-open #srch-input { pointer-events: none; }
   </div>
 </div>
 
+<!-- Podcast channels (podcasts.js): the channel page, the "add a channel" box and the question box -->
+<div id="pc-page-layer" class="hidden dyn-colours" role="dialog" aria-modal="true" aria-labelledby="pc-page-title">
+  <div id="pc-page">
+    <div class="pc-page-top">
+      <button type="button" id="pc-page-back" class="sp-icon-btn" aria-label="Back"><svg class="ico"><use href="#i-chev-left"/></svg></button>
+      <div id="pc-page-icon" class="pc-icon pc-icon-small"></div>
+      <h1 id="pc-page-title"></h1>
+      <button type="button" id="pc-page-check" class="sp-icon-btn" aria-label="Check for new videos" title="Check for new videos"><svg class="ico"><use href="#i-refresh"/></svg></button>
+    </div>
+    <label class="sd-switch pc-notify" for="pc-page-notify">
+      <span class="sd-switch-text">Notify me of new videos<small>Get a notification with a Download button when this channel uploads. Nothing downloads by itself.</small></span>
+      <input type="checkbox" id="pc-page-notify">
+    </label>
+    <div id="pc-page-list" class="pc-eps"></div>
+    <button type="button" id="pc-page-remove" class="pc-remove">Remove channel</button>
+  </div>
+</div>
+
+<div id="pc-add-layer" class="pc-dialog-layer hidden dyn-colours" role="dialog" aria-modal="true" aria-labelledby="pc-add-title">
+  <div class="pc-dialog-box">
+    <h3 id="pc-add-title">Add a podcast channel</h3>
+    <p class="pc-dialog-sub">Paste a YouTube channel link or its @name.</p>
+    <input type="text" id="pc-add-input" placeholder="youtube.com/@channel" aria-label="Channel link or @name" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div id="pc-add-status" class="pc-dialog-status" aria-live="polite"></div>
+    <div class="pc-dialog-actions">
+      <button type="button" id="pc-add-cancel" class="pc-btn-ghost">Cancel</button>
+      <button type="button" id="pc-add-ok" class="pc-btn-main">Add</button>
+    </div>
+  </div>
+</div>
+
+<div id="pc-confirm-layer" class="pc-dialog-layer hidden dyn-colours" role="alertdialog" aria-modal="true" aria-labelledby="pc-confirm-title">
+  <div class="pc-dialog-box">
+    <h3 id="pc-confirm-title"></h3>
+    <p id="pc-confirm-text" class="pc-dialog-sub"></p>
+    <div id="pc-confirm-actions" class="pc-dialog-actions pc-dialog-stack"></div>
+  </div>
+</div>
+
 <script src="splash.js"></script>
 <style>
 /* ---- Playlist download flow — Spotify playlist page style ------------- */
@@ -4292,5 +4402,6 @@ body.settings-open #srch-input { pointer-events: none; }
 <script src="song-backup.js"></script>
 <script src="app-update.js"></script>
 <script src="dock-order.js"></script>
+<script src="podcasts.js"></script>
 </body>
 </html>

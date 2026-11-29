@@ -175,6 +175,31 @@ window.NovelAudio = (function () {
      Owns discovery and metadata. Nothing here touches playback.
   ======================================================================= */
 
+  /* Podcast episodes (podcasts.js): downloaded into their own folder, Moonlight/Podcasts, which the music scan never
+     reads. They are kept here, apart from state.tracks, so they stay out of All songs, Search, playlists, counts
+     and Recently played, but they can still be played: getTrack() finds them, and the virtual playlist
+     '@podcast:<channel id>' is the queue (the channel's downloaded episodes, in the order the page gave). */
+  const PodcastTracks = {
+    byId: new Map(),
+    byChannel: new Map(),
+    set(list) {
+      this.byId = new Map();
+      this.byChannel = new Map();
+      (Array.isArray(list) ? list : []).forEach((e) => {
+        if (!e || typeof e.path !== 'string' || !e.path || typeof e.channelId !== 'string') return;
+        const track = { id: e.path, path: e.path, title: String(e.title || ''), artist: String(e.artist || ''), album: 'Podcasts',
+          playlist: '', durationSec: 0, podcast: true, podcastChannel: e.channelId };
+        this.byId.set(track.id, track);
+        if (!this.byChannel.has(e.channelId)) this.byChannel.set(e.channelId, []);
+        this.byChannel.get(e.channelId).push(track.id);
+      });
+    },
+    idsFor(channelId) {
+      const ids = this.byChannel.get(channelId);
+      return ids ? ids.slice() : null;
+    },
+  };
+
   const MediaLibrary = {
     /* Scan the audio folder via the native bridge.
      *
@@ -389,7 +414,7 @@ window.NovelAudio = (function () {
         for (const t of state.tracks) map.set(t.id, t);
         this._index = map; this._indexFor = state.tracks; this._indexLen = state.tracks.length;
       }
-      return this._index.get(id) || null;
+      return this._index.get(id) || PodcastTracks.byId.get(id) || null;
     },
 
     /* Distinct playlist names among the current library, sorted for a
@@ -2074,6 +2099,10 @@ window.NovelAudio = (function () {
         if (!mod || typeof mod[name] !== 'function') continue;
         try { mod[name](payload); } catch (e) { console.error('[audio feature ' + id + '] ' + name + ' failed', e); }
       }
+      // A podcast episode that played to its end: the Podcasts page asks whether to delete it.
+      if (name === 'trackEnd' && payload && payload.podcast && typeof window.onPodcastEpisodeEnded === 'function') {
+        try { window.onPodcastEpisodeEnded(payload.path); } catch (e) { console.error('podcast end handler failed', e); }
+      }
     },
 
     // Product of every module's outputGain(); always a finite number in (0, 1].
@@ -2158,6 +2187,7 @@ window.NovelAudio = (function () {
       if (name === '@recent') ids = this.history.getIds();
       else if (name === '@liked') ids = this.likes.getIds();
       else if (name.indexOf('@list:') === 0) ids = this.customPlaylists.getIds(name.slice(6));
+      else if (name.indexOf('@podcast:') === 0) return PodcastTracks.idsFor(name.slice(9));   // null until the page has registered them
       if (!ids) return null;
       const known = new Set(state.tracks.map(t => t.id));
       return ids.filter(id => known.has(id));
@@ -2388,7 +2418,7 @@ window.NovelAudio = (function () {
     },
 
     trackStart(track) {
-      if (!track) return;
+      if (!track || track.podcast) return;          // podcasts are not songs: not in Recently played
       this._load();
       const ref = this._refOf(track.id, track);
       const entry = { id: track.id, ref: ref, t: Date.now(),
@@ -2533,7 +2563,7 @@ window.NovelAudio = (function () {
     persistKeys: [],
     trackStart(track) {
       Prefs.save();
-      if (track) ResumePoint.write(track.id, state.currentTrackId === track.id ? state.positionSec : 0);
+      if (track && !track.podcast) ResumePoint.write(track.id, state.currentTrackId === track.id ? state.positionSec : 0);
     },
   });
 
@@ -2675,6 +2705,8 @@ window.NovelAudio = (function () {
       ? '<img alt="" src="' + uri + '">'
       : '<svg class="ico"><use href="#i-moon-music"/></svg>';
     els.artwork.classList.toggle('has-art', !!uri);
+    // A podcast's cover is the whole 16:9 thumbnail: shown uncropped (see .podcast-art in index.html).
+    if (els.panel) els.panel.classList.toggle('podcast-art', !!(track && track.podcast));
   }
 
   function formatTime(seconds) {
@@ -2700,6 +2732,7 @@ window.NovelAudio = (function () {
     if (name === 'all') return 'All songs';
     if (name === '@recent') return 'Recently played';
     if (name === '@liked') return 'Liked';
+    if (typeof name === 'string' && name.indexOf('@podcast:') === 0) return 'Podcast';
     if (typeof name === 'string' && name.indexOf('@list:') === 0) {
       const l = AudioFeatures.customPlaylists.list().find(x => String(x.id) === name.slice(6));
       return l ? l.name : 'Playlist';
@@ -3882,6 +3915,26 @@ window.NovelAudio = (function () {
       Prefs.save();
       return true;
     },
+
+    /* Podcasts (podcasts.js). registerPodcastTracks: the downloaded episodes, [{ path, title, artist, channelId }], newest
+       first; they are playable but not part of the library. playPodcast: plays one of them with the channel's other
+       downloaded episodes as the queue. isPodcastTrack: for the pages that must not treat it as a song. */
+    registerPodcastTracks(list) {
+      PodcastTracks.set(list);
+      if (String(state.activePlaylist).indexOf('@podcast:') === 0 && !AudioFeatures.selectionFor(state.activePlaylist)) {
+        AudioUI.selectPlaylist('all');          // the channel was removed or its episodes were deleted
+      }
+      return PodcastTracks.byId.size;
+    },
+    playPodcast(path) {
+      const track = PodcastTracks.byId.get(path);
+      if (!track) return false;
+      AudioUI.selectPlaylist('@podcast:' + track.podcastChannel);
+      AudioEngine.play(track.id);
+      return true;
+    },
+    isPodcastTrack(id) { return PodcastTracks.byId.has(id); },
+    getCurrentPodcastPath() { const t = MediaLibrary.getTrack(state.currentTrackId); return t && t.podcast ? t.path : ''; },
 
     /* Search tab and song memory (song-search.js, song-memory.js). */
     getTracks() { return state.tracks; },

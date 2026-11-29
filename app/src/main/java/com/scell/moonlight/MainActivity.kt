@@ -265,6 +265,8 @@ class MainActivity : ComponentActivity() {
     // The shared Songs folder, in this app's own folder next to settings.txt and the playlist files
     // (Moonlight/playlists/): see SongLibrary.kt. New downloads go here; Novel/Audio is still read.
     private val songsRoot = File(playerRoot, "Songs")
+    // Podcast episodes (Podcasts.kt) live here, outside the music library: never scanned, but playable.
+    private val podcastsRoot = File(PodcastManager.PODCAST_DIR)
 
     // Your edits to song titles / artists / albums (an overlay, the files are never changed): see SongEdits.kt.
     private val songEdits = SongEdits(File(playerRoot, "song-edits.json"))
@@ -315,6 +317,9 @@ class MainActivity : ComponentActivity() {
 
     // The in-app updater (GitHub Releases -> download -> PackageInstaller): see AppUpdater.kt and the
     // update bar in app-update.js. Its state reaches the page through window.onUpdateState(json).
+    // Podcasts: YouTube channels followed like podcast shows (Podcasts.kt, podcasts.js).
+    private val podcasts: PodcastManager by lazy { PodcastManager.get(applicationContext) }
+
     private val appUpdater: AppUpdater = AppUpdater(
         activity = this,
         onState = { json -> callPage("onUpdateState", JSONObject.quote(json)) },
@@ -341,7 +346,8 @@ class MainActivity : ComponentActivity() {
             val file = File(raw).canonicalFile
             val inAudio = file.path.startsWith(audioRoot.canonicalFile.path + File.separator)
             val inSongs = file.path.startsWith(songsRoot.canonicalFile.path + File.separator)
-            if (!inAudio && !inSongs) return null
+            val inPodcasts = file.path.startsWith(podcastsRoot.canonicalFile.path + File.separator)
+            if (!inAudio && !inSongs && !inPodcasts) return null
             if (!file.isFile) return null
             if (!audioExtensions.contains(file.extension.lowercase())) return null
             file
@@ -562,6 +568,13 @@ class MainActivity : ComponentActivity() {
         handleIncomingViewIntent(intent)
         // Keeps updating the app while it is closed (see BackgroundUpdater.kt).
         BackgroundUpdater.schedule(applicationContext)
+        // Podcasts: the page hears about changes, the background check stays scheduled, and new videos are looked
+        // for a little after launch (not while the splash and the library scan are busy).
+        podcasts.pageEvents = { fn, args -> runOnUiThread { callPage(fn, args) } }
+        podcasts.ensureScheduled()
+        if (podcasts.channelCount() > 0) {
+            screenHandler.postDelayed({ Thread { try { podcasts.checkAll() } catch (e: Exception) { /* next time */ } }.start() }, 12000L)
+        }
         // A few seconds after launch, so the check does not compete with the splash and the library scan.
         screenHandler.postDelayed({ appUpdater.checkOnStart() }, 6000L)
         // If access was already granted, make sure the folders exist right away.
@@ -1190,6 +1203,7 @@ class MainActivity : ComponentActivity() {
             songDownloader.release()
         }
         appUpdater.release()
+        podcasts.pageEvents = null
         busyCheck = null
         screenHandler.removeCallbacks(releaseScreenRunnable)
         screenHandler.removeCallbacks(closeRunnable)
@@ -1656,6 +1670,44 @@ class MainActivity : ComponentActivity() {
         fun setBackgroundDownloads(enabled: Boolean) {
             songDownloader.setBackgroundDownloadsEnabled(enabled)
         }
+
+        // Podcasts (podcasts.js; PodcastManager in Podcasts.kt). The page reads the whole state with podcastList()
+        // and is told about changes through window.onPodcastChanged(libraryChanged). podcastAdd answers through
+        // window.onPodcastAdded(ok, message); podcastCheckNow through window.onPodcastChecked(newVideoCount, -1 = failed).
+        // podcastImage("c:<channel id>" | "v:<video id>") is a channel icon or a thumbnail as a data: URI ("" = not here yet).
+        @JavascriptInterface
+        fun podcastList(): String = podcasts.listJson()
+
+        @JavascriptInterface
+        fun podcastAdd(input: String) {
+            Thread {
+                val error = try { podcasts.addChannel(input) } catch (e: Exception) { "Could not add that channel." }
+                runOnUiThread { callPage("onPodcastAdded", (error == null).toString() + ", " + JSONObject.quote(error ?: "")) }
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun podcastRemove(id: String, deleteFiles: Boolean): Boolean = podcasts.removeChannel(id, deleteFiles)
+
+        @JavascriptInterface
+        fun podcastSetNotify(id: String, on: Boolean): Boolean = podcasts.setNotify(id, on)
+
+        @JavascriptInterface
+        fun podcastCheckNow() {
+            Thread {
+                val found = try { podcasts.checkAll() } catch (e: Exception) { -1 }
+                runOnUiThread { callPage("onPodcastChecked", found.toString()) }
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun podcastDownload(channelId: String, videoId: String): Boolean = podcasts.download(channelId, videoId)
+
+        @JavascriptInterface
+        fun podcastDeleteEpisode(channelId: String, videoId: String): Boolean = podcasts.deleteEpisode(channelId, videoId)
+
+        @JavascriptInterface
+        fun podcastImage(key: String): String = podcasts.imageDataUri(key)
 
         // Dynamic notification accent colours from Moonlight's active cover-art tint or theme.
         @JavascriptInterface

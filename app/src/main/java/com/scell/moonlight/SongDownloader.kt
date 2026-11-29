@@ -83,6 +83,10 @@ class SongDownloader private constructor(
          */
         const val AUDIO_QUALITY = "160K"
 
+        /** Podcast episodes are long and mostly speech: a smaller mp3, and room for a few hours of source audio. */
+        const val PODCAST_AUDIO_QUALITY = "96K"
+        const val PODCAST_MAX_FILESIZE = "400m"
+
         /** Is this YouTube's "Sign in to confirm you're not a bot" check? */
         fun isBotCheck(message: String?): Boolean {
             val m = (message ?: "").lowercase()
@@ -111,6 +115,10 @@ class SongDownloader private constructor(
     private val running = HashSet<String>()                         // every accepted, unanswered job
     private val downloading = LinkedHashSet<String>()               // the stage jobs among them (insertion-ordered)
     private val cancelled = Collections.synchronizedSet(HashSet<String>())
+    // Jobs started by Podcasts (PodcastManager): the answer goes to this callback instead of the page, and the
+    // download is allowed to be a long episode (bigger size limit, smaller mp3), see stageNative.
+    private val nativeListeners = java.util.concurrent.ConcurrentHashMap<String, (String, String) -> Unit>()
+    private val longJobs: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private val jobProgress = java.util.concurrent.ConcurrentHashMap<String, ProgressMetrics>()
     private var engineReady = false
     // Tracks whether DownloadForegroundService is running so we start/stop it exactly once.
@@ -275,6 +283,64 @@ class SongDownloader private constructor(
         if (!begin(jobId, isDownload = false)) return false
         pool.execute { runPlace(jobId, path, SongNames.cleanSongName(name), folder) }
         return true
+    }
+
+    /**
+     * Like [stage], for Podcasts: a long episode (up to 400 MB of source audio, mp3 at 96 kbps), and the answer
+     * ("done" + the staged file's path, or "failed" + a message) goes to [onResult] on the main thread instead of the
+     * page. False when a job with this id is already running.
+     */
+    fun stageNative(jobId: String, url: String, onResult: (status: String, message: String) -> Unit): Boolean {
+        nativeListeners[jobId] = onResult
+        longJobs.add(jobId)
+        if (stage(jobId, url)) return true
+        nativeListeners.remove(jobId)
+        longJobs.remove(jobId)
+        return false
+    }
+
+    /**
+     * Podcasts: moves a staged episode into [destDir] (the channel's folder inside Moonlight/Podcasts) with its own
+     * file name; "[idTag]" is added to the name when a file with that name is already there. Nothing is added to the
+     * Songs folder or to a playlist: podcasts stay out of the music library. The answer ("done" + the new full path)
+     * goes to [onResult] on the main thread.
+     */
+    fun placePodcastNative(jobId: String, path: String, destDir: String, idTag: String, onResult: (status: String, message: String) -> Unit): Boolean {
+        nativeListeners[jobId] = onResult
+        if (!begin(jobId, isDownload = false)) {
+            nativeListeners.remove(jobId)
+            return false
+        }
+        pool.execute { runPlacePodcast(jobId, path, destDir, idTag) }
+        return true
+    }
+
+    private fun runPlacePodcast(jobId: String, path: String, destDir: String, idTag: String) {
+        if (!isStagedPath(path)) return report(jobId, "failed", "That episode is no longer there. Download it again.")
+        try {
+            val dir = File(destDir)
+            if (!dir.mkdirs() && !dir.isDirectory) {
+                return report(jobId, "failed", "Can't create $destDir. Allow \"All files access\" for this app.")
+            }
+            val staged = File(path)
+            val stem = staged.nameWithoutExtension.ifEmpty { idTag }
+            var target = File(dir, stem + "." + staged.extension)
+            if (target.exists()) target = File(dir, "$stem [$idTag]." + staged.extension)
+            if (target.exists()) return report(jobId, "failed", "That episode is already downloaded.")
+            val moved = staged.renameTo(target) || try {
+                staged.copyTo(target, overwrite = false)
+                true
+            } catch (e: Exception) {
+                target.delete()
+                false
+            }
+            if (!moved) return report(jobId, "failed", "Could not move the episode into Podcasts.")
+            staged.delete()
+            staged.parentFile?.delete()                       // the episode's own now-empty staging folder (only if empty)
+            report(jobId, "done", target.absolutePath)
+        } catch (e: Exception) {
+            report(jobId, "failed", SongNames.failureReason(e.message).ifEmpty { "Could not save the episode." })
+        }
     }
 
     /** Remembers which square of the staged song's thumbnail becomes its cover. False when [path] is not a staged song. */
@@ -624,14 +690,14 @@ class SongDownloader private constructor(
             .addOption("-f", "bestaudio")
             .addOption("-x")
             .addOption("--audio-format", "mp3")
-            .addOption("--audio-quality", AUDIO_QUALITY)
+            .addOption("--audio-quality", if (jobId in longJobs) PODCAST_AUDIO_QUALITY else AUDIO_QUALITY)
             .addOption("--embed-metadata")
             .addOption("--embed-thumbnail")
             .addOption("--convert-thumbnails", "jpg")
             .addOption("--trim-filenames", "180")
             // Reject any source audio track over 60 MB before downloading it.
             // This protects against very long videos (concerts, mixes) in a playlist.
-            .addOption("--max-filesize", "60m")
+            .addOption("--max-filesize", if (jobId in longJobs) PODCAST_MAX_FILESIZE else "60m")
             .addOption("-P", "home:" + runDir.absolutePath)
             .addOption("-P", "temp:" + tmpDir.absolutePath)
             .addOption("-o", "%(title)s.%(ext)s")
@@ -855,6 +921,8 @@ class SongDownloader private constructor(
 
     private fun finish(jobId: String, status: String, message: String) {
         jobProgress.remove(jobId)
+        val nativeCb = nativeListeners.remove(jobId)
+        longJobs.remove(jobId)
         val (mine, noMoreDownloads, cb, ready) = synchronized(lock) {
             downloading.remove(jobId)
             val mine = running.remove(jobId)
@@ -865,7 +933,7 @@ class SongDownloader private constructor(
             if (empty) {
                 fgServiceRunning = false
             }
-            if (mine && (statusCallback == null || !jsReady)) {
+            if (mine && nativeCb == null && (statusCallback == null || !jsReady)) {
                 pendingResults.add(Triple(jobId, status, message))
             }
             listOf(mine, empty, statusCallback, jsReady)
@@ -879,7 +947,9 @@ class SongDownloader private constructor(
             }
             return                    // a late or repeated answer changes nothing
         }
-        if (callback != null && ready == true) {
+        if (nativeCb != null) {
+            nativeCb(status, message)
+        } else if (callback != null && ready == true) {
             callback(jobId, status, message)
         }
 

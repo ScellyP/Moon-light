@@ -143,6 +143,16 @@
             android:name=".UpdateInstallReceiver"
             android:exported="false" />
 
+        <!-- Podcasts (Podcasts.kt): looks for new videos of the followed channels about every 30 minutes, and the
+             Download button of a "New from ..." notification. -->
+        <service
+            android:name=".PodcastJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+        <receiver
+            android:name=".PodcastActionReceiver"
+            android:exported="false" />
+
         <!-- Keeps yt-dlp running while the user has backgrounded the app (DownloadForegroundService.kt).
              foregroundServiceType="dataSync" is the Android 14+ typed permission for network downloads. -->
         <service

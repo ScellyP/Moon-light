@@ -2,6 +2,7 @@
 // The pure-Kotlin parts of the "Download songs" tab, run on a plain JVM (no Android needed):
 //   - Id3Title.kt (renaming a song rewrites its title tag: tests/jvm/Id3TitleTest.kt)
 //   - SongNames.kt (the same name-cleaning rules as song-download.js: compared answer by answer)
+//   - PodcastFeed.kt (YouTube feed, channel link and page parsing for Podcasts: tests/jvm/PodcastFeedTest.kt)
 // Needs `kotlinc` (on PATH, or in $KOTLINC) and a JDK; when they are missing the checks are skipped,
 // the way the old Python parity check was when python3 was missing.
 const assert = require('assert');
@@ -24,8 +25,8 @@ const src = (f) => path.join(root, 'app/src/main/java/com/scell/moonlight', f);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kt-jvm-'));
 const jar = path.join(tmp, 'checks.jar');
 
-execFileSync(kotlinc, [src('Id3Title.kt'), src('SongNames.kt'),
-  path.join(__dirname, 'jvm/Id3TitleTest.kt'), path.join(__dirname, 'jvm/SongNamesDump.kt'),
+execFileSync(kotlinc, [src('Id3Title.kt'), src('SongNames.kt'), src('PodcastFeed.kt'),
+  path.join(__dirname, 'jvm/Id3TitleTest.kt'), path.join(__dirname, 'jvm/PodcastFeedTest.kt'), path.join(__dirname, 'jvm/SongNamesDump.kt'),
   '-include-runtime', '-d', jar], { stdio: ['ignore', 'ignore', 'ignore'] });
 
 const run = (mainClass, args) => execFileSync('java', ['-Dfile.encoding=UTF-8', '-cp', jar, mainClass, ...args], { encoding: 'utf8' });
@@ -54,5 +55,10 @@ const got = run('com.scell.moonlight.SongNamesDumpKt', [inputFile]).trim().split
 const want = folders.map(SD.cleanFolderName).concat(songs.map(SD.cleanSongName));
 assert.deepStrictEqual(got, want);
 console.log('ok - SongNames.kt gives the same answer as song-download.js for ' + lines.length + ' names');
+
+// 3. PodcastFeed.kt: feed urls, channel ids, the Atom feed
+const podOut = run('com.scell.moonlight.PodcastFeedTestKt', []);
+process.stdout.write(podOut);
+assert.ok(/all checks passed/.test(podOut), 'PodcastFeedTest failed');
 
 fs.rmSync(tmp, { recursive: true, force: true });

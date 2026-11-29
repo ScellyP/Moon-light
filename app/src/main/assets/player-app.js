@@ -147,6 +147,7 @@
       return true;
     }
     if (window.DockOrder && window.DockOrder.isOpen && window.DockOrder.isOpen()) { window.DockOrder.close(); return true; }
+    if (window.PodcastsUI && window.PodcastsUI.back && window.PodcastsUI.back()) return true;    // the question, the add box, then the channel page
     if (window.NovelAudio && window.NovelAudio.isDuplicateDialogOpen && window.NovelAudio.isDuplicateDialogOpen()) {
       window.NovelAudio.closeDuplicateDialog();
       return true;
