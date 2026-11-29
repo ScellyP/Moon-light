@@ -80,6 +80,25 @@ object PodcastFeed {
         "https://i.ytimg.com/vi/$videoId/mqdefault.jpg",
     )
 
+    private val LENGTH_SECONDS = Regex("\"lengthSeconds\"\\s*:\\s*\"(\\d{1,6})\"")
+
+    /** The video's length in seconds, from its watch page ("lengthSeconds"); 0 when the page does not say. */
+    fun lengthFromWatchPage(html: String?): Int =
+        LENGTH_SECONDS.find(html ?: "")?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
+    /** A downloaded episode, for [toPrune]. */
+    data class Held(val videoId: String, val publishedMs: Long, val finished: Boolean)
+
+    /**
+     * "Keep the latest [keep] episodes": the episodes to delete. The newest [keep] downloaded episodes always stay; of the
+     * older ones only those the person has finished listening to go. An episode that is not finished is never deleted.
+     * [keep] <= 0 means keep everything.
+     */
+    fun toPrune(held: List<Held>, keep: Int): List<String> {
+        if (keep <= 0) return emptyList()
+        return held.sortedByDescending { it.publishedMs }.drop(keep).filter { it.finished }.map { it.videoId }
+    }
+
     fun parse(xml: String?): Feed {
         val text = xml ?: ""
         val firstEntry = text.indexOf("<entry>")

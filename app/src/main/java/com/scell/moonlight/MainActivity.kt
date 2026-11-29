@@ -1708,6 +1708,30 @@ class MainActivity : ComponentActivity() {
         fun podcastDownload(channelId: String, videoId: String): Boolean = podcasts.download(channelId, videoId)
 
         @JavascriptInterface
+        fun podcastSetAuto(channelId: String, on: Boolean): Boolean = podcasts.setAutoDownload(channelId, on)
+
+        @JavascriptInterface
+        fun podcastSetWifiOnly(channelId: String, on: Boolean): Boolean = podcasts.setWifiOnly(channelId, on)
+
+        @JavascriptInterface
+        fun podcastSetKeep(channelId: String, count: Int): Boolean = podcasts.setKeep(channelId, count)
+
+        @JavascriptInterface
+        fun podcastSetSpeed(channelId: String, speed: Double): Boolean = podcasts.setSpeed(channelId, speed)
+
+        @JavascriptInterface
+        fun podcastDeleteAll(channelId: String): Boolean = podcasts.deleteAllDownloads(channelId)
+
+        // podcastSaveProgress: where the player is in a downloaded episode (every ~5 s while it plays), for resuming.
+        @JavascriptInterface
+        fun podcastSaveProgress(path: String, positionSec: Double, durationSec: Double) {
+            podcasts.saveProgress(path, positionSec.toInt(), durationSec.toInt())
+        }
+
+        @JavascriptInterface
+        fun podcastMarkFinished(path: String) { podcasts.markFinished(path) }
+
+        @JavascriptInterface
         fun podcastDeleteEpisode(channelId: String, videoId: String): Boolean = podcasts.deleteEpisode(channelId, videoId)
 
         @JavascriptInterface
@@ -1943,6 +1967,12 @@ class MainActivity : ComponentActivity() {
                     mediaController?.volume = volume.toFloat().coerceIn(0f, 1f)
                 }
             }
+        }
+
+        // Playback speed (podcasts only: the page sets it to 1 for songs). ExoPlayer keeps the pitch.
+        @JavascriptInterface
+        fun nativeAudioSetSpeed(speed: Double) {
+            runOnUiThread { mediaController?.setPlaybackSpeed(speed.toFloat().coerceIn(0.5f, 3f)) }
         }
 
         // Replay-gain boost for quiet tracks (see NativeAudioEffects.kt).

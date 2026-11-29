@@ -42,6 +42,18 @@ fun main() {
     check("an empty or broken feed gives nothing", PodcastFeed.parse("").entries.isEmpty() && PodcastFeed.parse(null).title == "")
     check("a bad date gives 0", PodcastFeed.parseTime("yesterday") == 0L)
 
+    check("video length is read from the watch page", PodcastFeed.lengthFromWatchPage("x \"lengthSeconds\":\"3725\" y") == 3725 &&
+        PodcastFeed.lengthFromWatchPage("<html></html>") == 0 && PodcastFeed.lengthFromWatchPage(null) == 0)
+
+    val held = listOf(
+        PodcastFeed.Held("a", 5000, true), PodcastFeed.Held("b", 4000, true), PodcastFeed.Held("c", 3000, false),
+        PodcastFeed.Held("d", 2000, true), PodcastFeed.Held("e", 1000, false),
+    )
+    check("keep latest 2: only finished older episodes go", PodcastFeed.toPrune(held, 2) == listOf("d"))
+    check("keep latest 1: finished older ones go, unfinished stay", PodcastFeed.toPrune(held, 1) == listOf("b", "d"))
+    check("keep 0 (all) deletes nothing", PodcastFeed.toPrune(held, 0).isEmpty())
+    check("keep more than there are deletes nothing", PodcastFeed.toPrune(held, 9).isEmpty())
+
     if (failures > 0) { println("$failures checks failed"); System.exit(1) }
     println("all checks passed")
 }

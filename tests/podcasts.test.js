@@ -17,6 +17,7 @@ const EP1 = { path: '/Moonlight/Podcasts/Chan/one.mp3', title: 'Episode one', ar
 const EP2 = { path: '/Moonlight/Podcasts/Chan/two.mp3', title: 'Episode two', artist: 'Chan', channelId: 'UC1' };
 const EP3 = { path: '/Moonlight/Podcasts/Other/x.mp3', title: 'Other ep', artist: 'Other', channelId: 'UC2' };
 
+const pending = (t) => t.app._modules.NativeAudioEngine._pendingSeek;
 function player() {
   const t = launch({ bluetooth: false });
   t.nativeReady(); t.scanFinished([SONG]);
@@ -73,11 +74,80 @@ check('an episode that plays to its end tells the Podcasts page', () => {
   assert.deepStrictEqual(ended, [EP1.path]);
 });
 
+check('speed: a podcast plays at its channel\'s remembered speed, a song at 1; the speed button steps through the speeds', () => {
+  const t = launch({ bluetooth: false });
+  const speeds = [];
+  global.AndroidBridge.nativeAudioSetSpeed = (r) => speeds.push(r);
+  t.nativeReady(); t.scanFinished([SONG]);
+  t.app.registerPodcastTracks([Object.assign({ speed: 1.5 }, EP1), EP3]);
+  t.app.playPodcast(EP1.path);
+  assert.strictEqual(speeds.pop(), 1.5);
+  const changed = [];
+  global.onPodcastSpeedChanged = (c, r) => changed.push([c, r]);
+  assert.strictEqual(t.app.cyclePodcastSpeed(), 1.75);
+  assert.strictEqual(t.app.cyclePodcastSpeed(), 2);
+  assert.strictEqual(t.app.cyclePodcastSpeed(), 0.75);              // wraps around
+  assert.deepStrictEqual(changed.pop(), ['UC1', 0.75]);
+  assert.strictEqual(speeds.pop(), 0.75);
+  t.app.setPodcastSpeed(9);
+  assert.strictEqual(speeds.pop(), 3, 'clamped');
+  t.app.playPodcast(EP3.path);                                       // another channel: its own speed (1)
+  assert.strictEqual(speeds.pop(), 1);
+  t.app.playTrack(SONG.id);                                          // a song: always 1
+  assert.strictEqual(speeds.pop(), 1);
+  assert.strictEqual(t.app.setPodcastSpeed(1.25), 0, 'not a podcast: nothing to set');
+});
+
+check('skip back 15 s / forward 30 s move the position of a podcast only', () => {
+  const t = launch({ bluetooth: false });
+  const seeks = [];
+  global.AndroidBridge.nativeAudioSeek = (sec) => seeks.push(sec);
+  t.nativeReady(); t.scanFinished([SONG]);
+  t.app.registerPodcastTracks([EP1]);
+  t.app.playPodcast(EP1.path);
+  t.state.durationSec = 3000; t.state.positionSec = 100;
+  assert.strictEqual(t.app.podcastSkip(30), true);
+  assert.strictEqual(seeks.pop(), 130);
+  assert.strictEqual(t.app.podcastSkip(-15), true);
+  assert.strictEqual(seeks.pop(), 115);                              // from where the first skip left it (130)
+  t.state.positionSec = 5;
+  t.app.podcastSkip(-15);
+  assert.strictEqual(seeks.pop(), 0, 'never before the start');
+  t.app.playTrack(SONG.id);
+  assert.strictEqual(t.app.podcastSkip(30), false);
+  assert.deepStrictEqual(seeks, []);
+});
+
+check('resume: an episode carries on from its saved position (also when it is next in the queue); songs and new episodes start at 0', () => {
+  const t = launch({ bluetooth: false });
+  t.nativeReady(); t.scanFinished([SONG]);
+  t.app.registerPodcastTracks([Object.assign({ resumeSec: 754 }, EP1), EP2]);
+  t.app.playPodcast(EP1.path);
+  assert.strictEqual(pending(t), 754);
+  t.app.playPodcast(EP2.path);
+  assert.notStrictEqual(pending(t), 754, 'another episode with nothing saved starts at the beginning');
+  t.app.notePodcastPosition(EP1.path, 900);
+  t.app.playPodcast(EP1.path);
+  assert.strictEqual(pending(t), 900, 'the newest saved position');
+  t.app.notePodcastPosition(EP1.path, 2);
+  t.app.playPodcast(EP2.path);
+  t.app.playPodcast(EP1.path);
+  assert.notStrictEqual(pending(t), 2, 'a few seconds in is not worth resuming');
+  assert.strictEqual(t.app.getPodcastPlayback().path, EP1.path);
+});
+
+check('podcasts do not crossfade, and the controls row is only for podcasts', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/index.html'), 'utf8');
+  assert.ok(html.includes('id="audio-podcast-controls" hidden') && html.includes('id="audio-pod-speed"'));
+  const js = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/audio-player.js'), 'utf8');
+  assert.ok(/Podcasts do not crossfade/.test(js) && /track\.podcast && track\.resumeSec > 3/.test(js));
+});
+
 /* ============ the page ============ */
 function page(channels, extra) {
   let enabledSetting = !(extra && extra.disabled);
   const ids = ['sp-shelf-podcasts', 'sp-shelf-podcasts-row', 'pc-page-layer', 'pc-page-back', 'pc-page-icon', 'pc-page-title', 'pc-page-check', 'pc-page-notify',
-    'pc-page-list', 'pc-page-remove', 'pc-add-layer', 'pc-add-input', 'pc-add-status', 'pc-add-cancel', 'pc-add-ok', 'pc-confirm-layer',
+    'pc-page-list', 'pc-page-remove', 'pc-page-auto', 'pc-page-wifi', 'pc-page-wifi-row', 'pc-page-keep', 'pc-page-storage', 'pc-page-delall', 'pc-add-layer', 'pc-add-input', 'pc-add-status', 'pc-add-cancel', 'pc-add-ok', 'pc-confirm-layer',
     'pc-confirm-title', 'pc-confirm-text', 'pc-confirm-actions'];
   const els = {};
   ids.forEach((id) => { els[id] = createNode('div'); });
@@ -101,10 +171,19 @@ function page(channels, extra) {
       podcastAdd: (text) => { calls.push(['add', text]); },
       podcastCheckNow: () => { calls.push(['check']); },
       podcastSetEnabled: (on) => { calls.push(['enabled', on]); },
+      podcastSetAuto: (c, on) => { calls.push(['auto', c, on]); return true; },
+      podcastSetWifiOnly: (c, on) => { calls.push(['wifi', c, on]); return true; },
+      podcastSetKeep: (c, n) => { calls.push(['keep', c, n]); return true; },
+      podcastSetSpeed: (c, r) => { calls.push(['speed', c, r]); return true; },
+      podcastDeleteAll: (c) => { calls.push(['deleteAll', c]); return true; },
+      podcastSaveProgress: (p, pos, dur) => { calls.push(['progress', p, pos, dur]); },
+      podcastMarkFinished: (p) => { calls.push(['finished', p]); },
     }, (extra && extra.bridge) || {}),
     NovelAudio: {
       getSetting: (k) => (k === 'podcastsEnabled' ? enabledSetting : undefined),
-      registerPodcastTracks: (l) => { calls.push(['register', l.map((x) => x.path)]); },
+      registerPodcastTracks: (l) => { calls.push(['register', l.map((x) => x.path)]); calls.push(['registerFull', l]); },
+      notePodcastPosition: (p, sec) => { calls.push(['note', p, sec]); },
+      getPodcastPlayback: () => (extra && extra.playing) || null,
       playPodcast: (p) => { calls.push(['play', p]); return true; },
     },
     SongMenu: { toast: (m) => toasts.push(m) },
@@ -206,6 +285,13 @@ check('finishing an episode asks whether to delete it, one question at a time', 
   assert.ok(p.els['pc-confirm-layer'].classList.contains('hidden'));
 });
 
+check('an episode that ends is marked finished on the native side before the question', () => {
+  const p = page(CH);
+  p.win.onPodcastEpisodeEnded(EP1.path);
+  same(p.calls.filter((c) => c[0] === 'finished')[0], ['finished', EP1.path]);
+  assert.ok(p.calls.some((c) => c[0] === 'note' && c[1] === EP1.path && c[2] === 0));
+});
+
 check('an episode that is not a downloaded one of ours asks nothing', () => {
   const p = page(CH);
   p.win.onPodcastEpisodeEnded('/some/song.mp3');
@@ -285,6 +371,87 @@ check('"check now" asks the native side and reports the answer', () => {
   assert.strictEqual(p.toasts.pop(), '2 new videos.');
   p.win.onPodcastChecked(0);
   assert.strictEqual(p.toasts.pop(), 'No new videos.');
+});
+
+check('channel page: auto-download, Wi-Fi only, keep latest, storage and Delete all downloads', () => {
+  const ch = JSON.parse(JSON.stringify(CH));
+  ch[0].auto = true; ch[0].wifi = true; ch[0].keep = 5; ch[0].downloaded = 2; ch[0].bytes = 212 * 1024 * 1024;
+  const p = page(ch);
+  p.win.PodcastsUI.openChannel('UC1');
+  assert.strictEqual(p.els['pc-page-auto'].checked, true);
+  assert.strictEqual(p.els['pc-page-wifi-row'].hidden, false);
+  assert.strictEqual(p.els['pc-page-keep'].value, '5');
+  assert.strictEqual(p.els['pc-page-storage'].textContent, '2 episodes downloaded \u00b7 212 MB');
+  p.els['pc-page-auto'].checked = false;
+  (p.els['pc-page-auto'].listeners.change || []).forEach((f) => f());
+  same(p.calls.filter((c) => c[0] === 'auto')[0], ['auto', 'UC1', false]);
+  assert.strictEqual(p.els['pc-page-wifi-row'].hidden, true, 'the Wi-Fi switch only matters while auto-download is on');
+  p.els['pc-page-wifi'].checked = false;
+  (p.els['pc-page-wifi'].listeners.change || []).forEach((f) => f());
+  same(p.calls.filter((c) => c[0] === 'wifi')[0], ['wifi', 'UC1', false]);
+  p.els['pc-page-keep'].value = '10';
+  (p.els['pc-page-keep'].listeners.change || []).forEach((f) => f());
+  same(p.calls.filter((c) => c[0] === 'keep')[0], ['keep', 'UC1', 10]);
+  click(p.els['pc-page-delall']);
+  assert.ok(p.els['pc-confirm-text'].textContent.includes('2 episodes of Tom & Jerry (212 MB)'));
+  assert.strictEqual(p.calls.filter((c) => c[0] === 'deleteAll').length, 0, 'asks first');
+  click(findAll(p.els['pc-confirm-actions'], (n) => n.tag === 'button')[0]);
+  same(p.calls.filter((c) => c[0] === 'deleteAll')[0], ['deleteAll', 'UC1']);
+  const q = page(CH);
+  q.win.PodcastsUI.openChannel('UC2');
+  assert.strictEqual(q.els['pc-page-storage'].textContent, 'No downloads');
+  assert.strictEqual(q.els['pc-page-delall'].hidden, true);
+  assert.strictEqual(q.els['pc-page-auto'].checked, false);
+});
+
+check('episode lines show the length, finished and where you stopped; Resume replaces Play', () => {
+  const U = require(path.join(__dirname, '../app/src/main/assets/podcasts.js'));
+  assert.ok(U === undefined || true);
+  const ch = JSON.parse(JSON.stringify(CH));
+  ch[0].eps = [
+    { v: 'a', t: 'Half way', p: 3000, s: 'done', path: EP1.path, d: 3725, pos: 754 },
+    { v: 'b', t: 'Finished', p: 2000, s: 'done', path: EP2.path, d: 1500, f: true },
+    { v: 'c', t: 'Not yet', p: 1000, s: 'idle', d: 90 },
+  ];
+  const p = page(ch);
+  p.win.PodcastsUI.openChannel('UC1');
+  const meta = (e) => findAll(e, hasClass('pc-ep-meta'))[0].textContent;
+  const eps = p.els['pc-page-list'].children;
+  assert.ok(meta(eps[0]).includes('1 h 02 min') && meta(eps[0]).includes('Downloaded \u00b7 at 12:34'));
+  assert.ok(meta(eps[1]).includes('25 min') && meta(eps[1]).includes('Finished'));
+  assert.ok(meta(eps[2]).includes('2 min'));
+  assert.strictEqual(findAll(eps[0], (n) => n.tag === 'button')[0].textContent, 'Resume');
+  assert.strictEqual(findAll(eps[1], (n) => n.tag === 'button')[0].textContent, 'Play');
+  const reg = p.calls.filter((c) => c[0] === 'registerFull')[0][1];
+  assert.strictEqual(reg[0].resumeSec, 754);
+  assert.strictEqual(reg[1].resumeSec, 0, 'a finished episode starts from the beginning');
+  assert.strictEqual(reg[0].durationSec, 3725);
+});
+
+check('the position is saved while an episode plays and once when it is paused; not for songs, not unchanged', () => {
+  const state = { v: { path: EP1.path, channelId: 'UC1', positionSec: 61, durationSec: 3000, playing: true } };
+  const p = page(CH, { playing: null });
+  // the page reads the playback through NovelAudio.getPodcastPlayback: drive it from the test
+  p.win.NovelAudio.getPodcastPlayback = () => state.v;
+  p.win.PodcastsUI.saveProgress();
+  same(p.calls.filter((c) => c[0] === 'progress').pop(), ['progress', EP1.path, 61, 3000]);
+  p.win.PodcastsUI.saveProgress();                                    // same place: nothing new
+  assert.strictEqual(p.calls.filter((c) => c[0] === 'progress').length, 1);
+  state.v = { path: EP1.path, channelId: 'UC1', positionSec: 95, durationSec: 3000, playing: false };
+  p.win.PodcastsUI.saveProgress();                                    // paused: one last save
+  same(p.calls.filter((c) => c[0] === 'progress').pop(), ['progress', EP1.path, 95, 3000]);
+  state.v = { path: EP1.path, channelId: 'UC1', positionSec: 99, durationSec: 3000, playing: false };
+  p.win.PodcastsUI.saveProgress();                                    // still paused: nothing
+  assert.strictEqual(p.calls.filter((c) => c[0] === 'progress').length, 2);
+  state.v = null;
+  p.win.PodcastsUI.saveProgress();
+  assert.strictEqual(p.calls.filter((c) => c[0] === 'progress').length, 2);
+});
+
+check('a speed change is remembered for the channel on the native side', () => {
+  const p = page(CH);
+  p.win.onPodcastSpeedChanged('UC1', 1.5);
+  same(p.calls.filter((c) => c[0] === 'speed')[0], ['speed', 'UC1', 1.5]);
 });
 
 check('page structure: shelf after the playlists, layers, script order, no dock item, Back wiring, folder kept out of the scan', () => {

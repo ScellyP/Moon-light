@@ -34,6 +34,9 @@ new Function(src).call(global);
 assert.ok(window.NovelAudio, 'NovelAudio is defined after load');
 assert.strictEqual(typeof window.NovelAudio.isPlaying, 'function');
 console.log('ok - audio-player.js loads and exposes NovelAudio');
-assert.ok(!/setSpeed|nativeAudioSetSpeed|playbackRate/.test(src), 'no playback-speed code left');
-console.log('ok - no playback-speed code remains');
+// The speed control was removed from songs on purpose: songs always play at 1x. Since v1.21.03 only podcast episodes have a speed
+// (podcasts.js / the podcastPlayback module), set when a track starts: the channel's speed for a podcast, 1 for anything else.
+assert.ok(/track && track\.podcast \? PodcastTracks\.speedFor\(track\.podcastChannel\) : 1/.test(src), 'songs always play at 1x');
+assert.ok(!/id="audio-speed|audioSpeed|playbackSpeed/.test(src), 'no general speed setting for songs');
+console.log('ok - playback speed is for podcasts only; songs stay at 1x');
 console.log('2 checks passed');

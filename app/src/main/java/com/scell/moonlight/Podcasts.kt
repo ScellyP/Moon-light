@@ -15,6 +15,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.util.Base64
 import org.json.JSONArray
@@ -38,8 +40,10 @@ import java.util.concurrent.atomic.AtomicReference
  *   - about every 30 minutes while the app is closed, by [PodcastJobService] (Android's JobScheduler: it runs when
  *     Android allows, so "about" can be an hour on a phone in battery-saving), and when the app opens or "Check now"
  *     is pressed;
- *   - nothing is ever downloaded by itself. A new video is listed in the channel's page ("New"), and when the channel's
- *     "Notify me" switch is on, a notification with a Download button is shown as well;
+ *   - a new video is listed in the channel's page ("New"). With the channel's "Notify me" switch on, a notification with a
+ *     Download button is shown too. With its "Download new videos automatically" switch on (off by default) the video is
+ *     downloaded by itself, on Wi-Fi only unless the channel's Wi-Fi switch is turned off; one that was skipped on mobile
+ *     data is tried again at the next check (3 per check at most);
  *   - Download saves the video as an mp3 (like the Download tab, with a bigger size limit and a smaller mp3) into
  *     Moonlight/Podcasts/<channel>/. That folder is not part of the music library: episodes show up only in their
  *     channel's page.
@@ -47,8 +51,8 @@ import java.util.concurrent.atomic.AtomicReference
  * latest three are listed so they can be downloaded by hand.
  *
  * Everything is kept in one SharedPreferences entry ("podcasts"): { channels: [ { id, name, icon, notify, added,
- * checked, seen: [video ids], eps: [ { v: video id, t: title, p: published ms, s: state, n: tries, m: message,
- * path } ] } ] }. Episode states: idle (listed, not downloaded), new (found by a check), queued, downloading,
+ * checked, auto, wifi, keep, speed, seen: [video ids], eps: [ { v: video id, t: title, p: published ms, s: state, n: tries,
+ * m: message, path, d: length in seconds, pos: resume position, f: finished, w: waiting for Wi-Fi } ] } ] }. Episode states: idle (listed, not downloaded), new (found by a check), queued, downloading,
  * done, failed. Downloads run one at a time, through [SongDownloader.stageNative] / [SongDownloader.placePodcastNative].
  * Channel icons and thumbnails are fetched here (the page may not load pictures from the web) and kept as small
  * jpg files; [PodcastManager.imageDataUri] hands them to the page.
@@ -80,6 +84,9 @@ class PodcastManager private constructor(private val app: Context) {
         private const val MAX_SEEN = 150
         private const val SEED_EPISODES = 3
         private const val IMAGE_RETRY_MS = 10L * 60 * 1000
+        private const val MAX_AUTO_PER_CHECK = 3
+        private const val MAX_LENGTH_FETCH = 4
+        private const val MAX_LENGTH_TRIES = 3
         private const val JOB_TIMEOUT_MIN = 240L
         private const val NOTIF_BASE = 20000
         private const val NOTIF_SPAN = 20000
@@ -180,11 +187,26 @@ class PodcastManager private constructor(private val app: Context) {
                     dirty = true
                 }
             }
+            var bytes = 0L
+            var downloaded = 0
+            for (k in 0 until eps.length()) {
+                val e = eps.optJSONObject(k) ?: continue
+                if (e.optString("s") == "done") {
+                    downloaded++
+                    bytes += File(e.optString("path")).length()
+                }
+            }
             channels.put(
                 JSONObject()
                     .put("id", c.optString("id"))
                     .put("name", c.optString("name"))
                     .put("notify", c.optBoolean("notify", false))
+                    .put("auto", c.optBoolean("auto", false))
+                    .put("wifi", c.optBoolean("wifi", true))
+                    .put("keep", c.optInt("keep", 0))
+                    .put("speed", c.optDouble("speed", 1.0))
+                    .put("bytes", bytes)
+                    .put("downloaded", downloaded)
                     .put("checked", c.optLong("checked", 0L))
                     .put("eps", eps)
             )
@@ -216,6 +238,7 @@ class PodcastManager private constructor(private val app: Context) {
         val newest = entries.sortedByDescending { it.publishedMs }
         val channel = JSONObject()
             .put("id", channelId).put("name", name).put("icon", icon ?: "").put("notify", false)
+            .put("auto", false).put("wifi", true).put("keep", 0).put("speed", 1.0)
             .put("added", System.currentTimeMillis()).put("checked", System.currentTimeMillis())
         val seen = LinkedHashSet<String>()
         entries.forEach { seen.add(it.videoId) }
@@ -231,6 +254,7 @@ class PodcastManager private constructor(private val app: Context) {
         }
         ensureScheduled()
         changed(false)
+        Thread { try { fillLengths() } catch (e: Exception) { /* next check */ } }.start()
         return null
     }
 
@@ -300,6 +324,140 @@ class PodcastManager private constructor(private val app: Context) {
         return ok
     }
 
+    private fun editChannel(id: String, change: (JSONObject) -> Unit): Boolean {
+        val ok = synchronized(lock) {
+            val root = load()
+            val c = findChannel(root, id)
+            if (c != null) {
+                change(c)
+                save(root)
+            }
+            c != null
+        }
+        if (ok) changed(false)
+        return ok
+    }
+
+    /** "Download new videos automatically" for a channel (off by default). */
+    fun setAutoDownload(id: String, on: Boolean): Boolean = editChannel(id) { it.put("auto", on) }
+
+    /** Auto-download only over an unmetered connection (Wi-Fi); on by default, per channel. */
+    fun setWifiOnly(id: String, on: Boolean): Boolean = editChannel(id) { it.put("wifi", on) }
+
+    /** The playback speed remembered for a channel's episodes (0.5 to 3). */
+    fun setSpeed(id: String, speed: Double): Boolean = editChannel(id) { it.put("speed", speed.coerceIn(0.5, 3.0)) }
+
+    /** Keep only the latest [count] downloaded episodes (0 = all): older ones that were finished are deleted. */
+    fun setKeep(id: String, count: Int): Boolean {
+        val ok = editChannel(id) { it.put("keep", count.coerceIn(0, 50)) }
+        if (ok) applyKeep(id)
+        return ok
+    }
+
+    /** Deletes every downloaded episode of a channel (they stay listed and can be downloaded again). */
+    fun deleteAllDownloads(id: String): Boolean {
+        val paths = ArrayList<String>()
+        val ok = synchronized(lock) {
+            val root = load()
+            val channel = findChannel(root, id)
+            if (channel != null) {
+                val eps = channel.optJSONArray("eps") ?: JSONArray()
+                for (k in 0 until eps.length()) {
+                    val e = eps.optJSONObject(k) ?: continue
+                    if (e.optString("s") != "done") continue
+                    paths.add(e.optString("path"))
+                    e.put("s", "idle")
+                    e.remove("path")
+                    e.put("f", false)
+                    e.put("pos", 0)
+                }
+                save(root)
+            }
+            channel != null
+        }
+        paths.forEach { deleteFileSafely(it) }
+        if (ok) changed(true)
+        return ok
+    }
+
+    private fun locate(root: JSONObject, path: String): Pair<JSONObject, JSONObject>? {
+        if (path.isEmpty()) return null
+        val list = channelsOf(root)
+        for (i in 0 until list.length()) {
+            val c = list.optJSONObject(i) ?: continue
+            val eps = c.optJSONArray("eps") ?: continue
+            for (k in 0 until eps.length()) {
+                val e = eps.optJSONObject(k) ?: continue
+                if (e.optString("path") == path) return Pair(c, e)
+            }
+        }
+        return null
+    }
+
+    /** Where the player is in a downloaded episode (about every 5 seconds from the page), so playing it again continues there. */
+    fun saveProgress(path: String, positionSec: Int, durationSec: Int) {
+        synchronized(lock) {
+            val root = load()
+            val ep = locate(root, path)?.second ?: return
+            val pos = if (durationSec > 0 && positionSec >= durationSec - 5) 0 else positionSec.coerceAtLeast(0)
+            var dirty = false
+            if (ep.optInt("pos", 0) != pos) {
+                ep.put("pos", pos)
+                dirty = true
+            }
+            if (durationSec > 0 && ep.optInt("d", 0) != durationSec) {
+                ep.put("d", durationSec)
+                dirty = true
+            }
+            if (dirty) save(root)
+        }
+    }
+
+    /** An episode played to its end: it counts as finished (so "keep the latest N" may delete it later). */
+    fun markFinished(path: String) {
+        var channelId = ""
+        synchronized(lock) {
+            val root = load()
+            val hit = locate(root, path) ?: return
+            hit.second.put("f", true)
+            hit.second.put("pos", 0)
+            channelId = hit.first.optString("id")
+            save(root)
+        }
+        applyKeep(channelId)
+        changed(false)
+    }
+
+    /** "Keep the latest N": deletes the finished episodes beyond the newest N downloaded ones (never an unfinished one). */
+    private fun applyKeep(channelId: String) {
+        val paths = ArrayList<String>()
+        synchronized(lock) {
+            val root = load()
+            val channel = findChannel(root, channelId) ?: return
+            val keep = channel.optInt("keep", 0)
+            if (keep <= 0) return
+            val eps = channel.optJSONArray("eps") ?: return
+            val held = ArrayList<PodcastFeed.Held>()
+            for (i in 0 until eps.length()) {
+                val e = eps.optJSONObject(i) ?: continue
+                if (e.optString("s") == "done") held.add(PodcastFeed.Held(e.optString("v"), e.optLong("p"), e.optBoolean("f", false)))
+            }
+            val victims = PodcastFeed.toPrune(held, keep)
+            if (victims.isEmpty()) return
+            for (v in victims) {
+                val e = findEpisode(channel, v) ?: continue
+                paths.add(e.optString("path"))
+                e.put("s", "idle")
+                e.remove("path")
+                e.put("f", false)
+                e.put("pos", 0)
+            }
+            save(root)
+        }
+        paths.forEach { deleteFileSafely(it) }
+        changed(true)
+    }
+
     /** Deletes the downloaded file of one episode; the episode stays listed and can be downloaded again. */
     fun deleteEpisode(channelId: String, videoId: String): Boolean {
         val path = synchronized(lock) {
@@ -345,38 +503,49 @@ class PodcastManager private constructor(private val app: Context) {
         }
         var found = 0
         for (id in ids) found += checkChannel(id)
+        try { fillLengths() } catch (e: Exception) { /* next check */ }
         changed(false)
         return found
     }
 
     private fun checkChannel(id: String): Int {
         val entries = fetchEntries(id, null) ?: return 0          // no network or YouTube said no: try again next time
+        val unmetered = isUnmetered()
         val fresh = ArrayList<PodcastFeed.Entry>()
+        val waiting = ArrayList<String>()          // skipped earlier because the phone was on mobile data
         var name = ""
         var notify = false
+        var autoNow = false
         synchronized(lock) {
             val root = load()
             val channel = findChannel(root, id) ?: return 0
             name = channel.optString("name")
             notify = channel.optBoolean("notify", false)
+            val auto = channel.optBoolean("auto", false)
+            autoNow = auto && (!channel.optBoolean("wifi", true) || unmetered)
             val seen = LinkedHashSet<String>()
             val seenList = channel.optJSONArray("seen") ?: JSONArray()
             for (i in 0 until seenList.length()) seen.add(seenList.optString(i))
             val eps = channel.optJSONArray("eps") ?: JSONArray().also { channel.put("eps", it) }
 
-            // A download that was left unfinished (the app was closed, the phone restarted): not running any more.
+            val held = ArrayList<JSONObject>()
             for (i in 0 until eps.length()) {
                 val e = eps.optJSONObject(i) ?: continue
                 val state = e.optString("s")
+                // A download that was left unfinished (the app was closed, the phone restarted): not running any more.
                 if ((state == "queued" || state == "downloading") && e.optString("v") !in activeIds) {
                     e.put("s", "failed").put("m", "Interrupted")
                 }
+                if (e.optBoolean("w", false) && e.optString("s") == "new") held.add(e)
             }
+            if (autoNow) held.sortedBy { it.optLong("p") }.forEach { waiting.add(it.optString("v")) }
 
             for (entry in entries.sortedBy { it.publishedMs }) {
                 if (entry.videoId in seen) continue
                 seen.add(entry.videoId)
-                eps.put(episode(entry, "new"))
+                val ep = episode(entry, "new")
+                if (auto && !autoNow) ep.put("w", true)        // wanted, but not on Wi-Fi: tried again at the next check
+                eps.put(ep)
                 fresh.add(entry)
             }
             trimSeen(channel, seen)
@@ -384,8 +553,54 @@ class PodcastManager private constructor(private val app: Context) {
             channel.put("checked", System.currentTimeMillis())
             save(root)
         }
-        if (notify) fresh.forEach { notifyNew(name, it.title, id, it.videoId) }
+
+        val started = HashSet<String>()
+        if (autoNow) {
+            val order = ArrayList<String>(waiting)
+            fresh.forEach { order.add(it.videoId) }
+            for (videoId in order) {
+                if (started.size >= MAX_AUTO_PER_CHECK) break
+                if (download(id, videoId)) started.add(videoId)
+            }
+        }
+        if (notify) fresh.filter { it.videoId !in started }.forEach { notifyNew(name, it.title, id, it.videoId) }
         return fresh.size
+    }
+
+    /** The length of episodes that have none yet, from their watch pages (a few at a time, newest first). */
+    fun fillLengths() {
+        val missing = ArrayList<Pair<String, String>>()
+        synchronized(lock) {
+            val list = channelsOf(load())
+            for (i in 0 until list.length()) {
+                val c = list.optJSONObject(i) ?: continue
+                val eps = c.optJSONArray("eps") ?: continue
+                val rows = ArrayList<JSONObject>()
+                for (k in 0 until eps.length()) eps.optJSONObject(k)?.let { rows.add(it) }
+                for (e in rows.sortedByDescending { it.optLong("p") }) {
+                    if (missing.size >= MAX_LENGTH_FETCH) break
+                    if (e.optInt("d", 0) == 0 && e.optInt("dn", 0) < MAX_LENGTH_TRIES) missing.add(Pair(c.optString("id"), e.optString("v")))
+                }
+            }
+        }
+        var any = false
+        for ((channelId, videoId) in missing) {
+            val seconds = PodcastFeed.lengthFromWatchPage(httpGet("https://www.youtube.com/watch?v=$videoId", page = true))
+            synchronized(lock) {
+                val root = load()
+                val ep = findChannel(root, channelId)?.let { findEpisode(it, videoId) }
+                if (ep != null) {
+                    if (seconds > 0) {
+                        ep.put("d", seconds)
+                        any = true
+                    } else {
+                        ep.put("dn", ep.optInt("dn", 0) + 1)
+                    }
+                    save(root)
+                }
+            }
+        }
+        if (any) changed(false)
     }
 
     /**
@@ -413,7 +628,9 @@ class PodcastManager private constructor(private val app: Context) {
             val ep = findEpisode(channel, videoId) ?: return false
             val state = ep.optString("s")
             if (state == "queued" || state == "downloading" || state == "done") return false
-            ep.put("s", "queued").put("n", ep.optInt("n", 0) + 1).remove("m")
+            ep.put("s", "queued").put("n", ep.optInt("n", 0) + 1)
+            ep.remove("m")
+            ep.remove("w")
             title = ep.optString("t")
             channelName = channel.optString("name")
             save(root)
@@ -494,12 +711,20 @@ class PodcastManager private constructor(private val app: Context) {
             val ep = findChannel(root, channelId)?.let { findEpisode(it, videoId) }
             if (ep != null) {
                 ep.put("s", state)
-                if (state == "done") ep.put("path", message).remove("m") else ep.put("m", message.take(160))
+                if (state == "done") {
+                    ep.put("path", message)
+                    ep.remove("m")
+                    ep.put("f", false)
+                    ep.put("pos", 0)
+                } else {
+                    ep.put("m", message.take(160))
+                }
                 save(root)
             }
         }
         changed(state == "done")
         if (state == "done") {
+            applyKeep(channelId)
             notifySimple(videoId, "Episode ready", title)
         } else if (message != "Stopped") {
             notifySimple(videoId, "Episode download failed", title + " \u2014 " + message.take(100))
@@ -601,6 +826,13 @@ class PodcastManager private constructor(private val app: Context) {
         } finally {
             conn?.disconnect()
         }
+    }
+
+    private fun isUnmetered(): Boolean {
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
     // ---------------------------------------------------------------- pictures

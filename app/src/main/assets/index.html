@@ -1268,6 +1268,14 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: var(--faint); }
 }
 .dupe-link-btn:hover { color: var(--text); }
 
+/* Podcast playback row (skip back / speed / skip forward), shown only for a podcast episode */
+#audio-podcast-controls { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 10px 0 2px; }
+#audio-podcast-controls[hidden] { display: none; }
+#audio-podcast-controls button { min-width: 72px; height: 38px; padding: 0 14px; border-radius: 999px; cursor: pointer; font: 700 13.5px/1 var(--font-ui);
+  color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); }
+#audio-podcast-controls button:active { transform: scale(.96); }
+#audio-podcast-controls #audio-pod-speed { min-width: 64px; color: var(--sp-accent, var(--accent)); }
+
 /* Podcast channels (podcasts.js): the Home shelf, the channel page and its dialogs */
 .pc-card { flex: 0 0 138px; }
 .pc-card .sp-card-main { align-items: center; }
@@ -1292,8 +1300,16 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: var(--faint); }
 #pc-page { box-sizing: border-box; width: 100%; padding: 0 0 calc(24px + env(safe-area-inset-bottom, 0px)); }
 .pc-page-top { display: flex; align-items: center; gap: 12px; padding: 8px 12px; min-height: 56px; }
 .pc-page-top h1 { flex: 1 1 auto; min-width: 0; margin: 0; font: 700 20px/1.2 var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the hidden attribute must win over the display of flex/inline-flex rows and buttons on this page */
+#pc-page-layer [hidden] { display: none !important; }
 label.sd-switch.pc-notify { padding: 8px 20px; box-sizing: border-box; }
 .pc-notify .sd-switch-text { flex: 1 1 auto; }
+.pc-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 8px 20px; }
+.pc-row .sd-switch-text { flex: 1 1 auto; min-width: 0; }
+.pc-row select { flex: none; min-width: 74px; height: 38px; padding: 0 10px; border-radius: 10px; color: var(--text); font: 700 14px/1 var(--font-ui);
+  background: color-mix(in srgb, var(--text) 9%, var(--sp-bg, var(--bg))); border: 1px solid color-mix(in srgb, var(--text) 20%, transparent); }
+.pc-storage { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px 0; font: 600 13.5px/1.3 var(--font-ui); color: var(--sp-sub, var(--muted)); }
+.pc-storage .pc-btn-ghost { min-height: 36px; font-size: 12.5px; padding: 0 14px; flex: none; }
 .pc-eps { display: flex; flex-direction: column; gap: 22px; padding: 12px 20px 8px; }
 .pc-ep { display: flex; flex-direction: column; gap: 8px; }
 .pc-thumb { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: color-mix(in srgb, var(--text) 10%, var(--bg)); }
@@ -3933,6 +3949,12 @@ body.settings-open #srch-input { pointer-events: none; }
             </button>
           </div>
 
+          <div id="audio-podcast-controls" hidden>
+            <button id="audio-pod-back" type="button" title="Back 15 seconds" aria-label="Back 15 seconds">&minus;15s</button>
+            <button id="audio-pod-speed" type="button" title="Playback speed" aria-label="Playback speed">1&times;</button>
+            <button id="audio-pod-fwd" type="button" title="Forward 30 seconds" aria-label="Forward 30 seconds">+30s</button>
+          </div>
+
           <div id="sp-settings">
             <div class="sp-card-title">Playback</div>
             <div class="audio-row">
@@ -4286,6 +4308,24 @@ body.settings-open #srch-input { pointer-events: none; }
       <span class="sd-switch-text">Notify me of new videos<small>Get a notification with a Download button when this channel uploads. Nothing downloads by itself.</small></span>
       <input type="checkbox" id="pc-page-notify">
     </label>
+    <label class="sd-switch pc-notify" for="pc-page-auto">
+      <span class="sd-switch-text">Download new videos automatically<small>New uploads are saved as mp3 by themselves. Off by default.</small></span>
+      <input type="checkbox" id="pc-page-auto">
+    </label>
+    <label class="sd-switch pc-notify" id="pc-page-wifi-row" for="pc-page-wifi">
+      <span class="sd-switch-text">Only on Wi-Fi<small>On mobile data, new videos wait for the next check on Wi-Fi.</small></span>
+      <input type="checkbox" id="pc-page-wifi">
+    </label>
+    <div class="pc-row">
+      <span class="sd-switch-text">Keep the latest episodes<small>Finished episodes older than these are deleted. An episode you have not finished is never deleted.</small></span>
+      <select id="pc-page-keep" aria-label="Keep the latest episodes">
+        <option value="0">All</option><option value="3">3</option><option value="5">5</option><option value="10">10</option><option value="20">20</option>
+      </select>
+    </div>
+    <div class="pc-storage">
+      <span id="pc-page-storage"></span>
+      <button type="button" id="pc-page-delall" class="pc-btn-ghost">Delete all downloads</button>
+    </div>
     <div id="pc-page-list" class="pc-eps"></div>
     <button type="button" id="pc-page-remove" class="pc-remove">Remove channel</button>
   </div>

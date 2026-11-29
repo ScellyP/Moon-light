@@ -2,6 +2,7 @@
 // Lines starting with // are ignored. The version heading is added automatically — no need to write it here.
 
 ## Highlights
+- **Podcasts, more control** — episodes remember where you stopped and resume there; skip back 15 s or forward 30 s and change the speed (0.75x to 2x, remembered for each channel) from the player; each channel can download new videos by itself (on Wi-Fi only if you like), keep only its latest episodes (finished older ones are deleted), show how much space it uses with a Delete all downloads button, and every episode shows its length
 - **Podcast channels** (switch it on in Settings > Podcasts) — add a YouTube channel on Home, right after your playlists. Its page shows the latest videos as full thumbnails; turn on Notify me to get a notification with a Download button when it uploads. Downloads are saved as mp3 in their own Podcasts folder, kept apart from your songs, and when you finish one the app asks if you want to delete it. Removing a channel stops its downloads and deletes its episodes
 - **Change your dock order** — new option in Settings > Appearance > Dock order: drag the items into the order you like and press Done. Swiping between screens follows it, and it stays after you restart the app
 - **Download notification** — the progress bar now keeps moving while a song is preparing, and the X in the Download songs header is bigger

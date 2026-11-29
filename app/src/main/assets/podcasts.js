@@ -72,10 +72,30 @@
   const newCount = (ch) => episodes(ch).filter((e) => e.s === 'new').length;
   const initialOf = (name) => (String(name || '').trim().charAt(0) || '?').toUpperCase();
 
+  function formatLength(seconds) {
+    const d = Math.round(Number(seconds) || 0);
+    if (d <= 0) return '';
+    if (d >= 3600) return Math.floor(d / 3600) + ' h ' + String(Math.round((d % 3600) / 60)).padStart(2, '0') + ' min';
+    return Math.max(1, Math.round(d / 60)) + ' min';
+  }
+  function clock(seconds) {
+    const t = Math.max(0, Math.floor(Number(seconds) || 0));
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(sec).padStart(2, '0');
+  }
+  function formatBytes(bytes) {
+    const b = Number(bytes) || 0;
+    if (b >= 1024 * 1024 * 1024) return (b / (1024 * 1024 * 1024)).toFixed(1) + ' GB';
+    if (b >= 1024 * 1024) return Math.round(b / (1024 * 1024)) + ' MB';
+    return Math.max(0, Math.round(b / 1024)) + ' KB';
+  }
+  const resumable = (ep) => ep.s === 'done' && !ep.f && Number(ep.pos) > 10;
+
   function metaText(ep) {
     const when = ep.p ? new Date(ep.p).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
-    const state = { queued: 'Waiting\u2026', downloading: 'Downloading\u2026', done: 'Downloaded', failed: ep.m ? 'Failed: ' + ep.m : 'Failed' }[ep.s] || '';
-    return [when, state].filter(Boolean).join(' \u00b7 ');
+    const done = ep.f ? 'Finished' : resumable(ep) ? 'Downloaded \u00b7 at ' + clock(ep.pos) : 'Downloaded';
+    const state = { queued: 'Waiting\u2026', downloading: 'Downloading\u2026', done: done, failed: ep.m ? 'Failed: ' + ep.m : 'Failed' }[ep.s] || '';
+    return [when, formatLength(ep.d), state].filter(Boolean).join(' \u00b7 ');
   }
 
   /* ---- reading what the native side has ---- */
@@ -101,7 +121,9 @@
     const list = [];
     data.channels.forEach((ch) => {
       episodes(ch).forEach((ep) => {
-        if (ep.s === 'done' && ep.path) list.push({ path: ep.path, title: ep.t, artist: ch.name, channelId: ch.id });
+        if (ep.s === 'done' && ep.path) {
+          list.push({ path: ep.path, title: ep.t, artist: ch.name, channelId: ch.id, speed: ch.speed, resumeSec: ep.f ? 0 : ep.pos, durationSec: ep.d });
+        }
       });
     });
     try { a.registerPodcastTracks(list); } catch (e) { /* the player is not ready yet */ }
@@ -169,7 +191,7 @@
 
     const actions = el('div', 'pc-ep-actions');
     if (ep.s === 'done') {
-      const playBtn = button('pc-btn-main', 'Play', 'Play');
+      const playBtn = button('pc-btn-main', resumable(ep) ? 'Resume' : 'Play', resumable(ep) ? 'Resume' : 'Play');
       playBtn.addEventListener('click', () => play(ep));
       const del = button('pc-btn-ghost', 'Delete this episode');
       del.appendChild(icon('i-trash'));
@@ -206,6 +228,13 @@
     }
     $('pc-page-title').textContent = ch.name;
     $('pc-page-notify').checked = !!ch.notify;
+    $('pc-page-auto').checked = !!ch.auto;
+    $('pc-page-wifi').checked = ch.wifi !== false;
+    $('pc-page-wifi-row').hidden = !ch.auto;
+    $('pc-page-keep').value = String(ch.keep || 0);
+    const count = Number(ch.downloaded) || 0;
+    $('pc-page-storage').textContent = count ? count + (count === 1 ? ' episode' : ' episodes') + ' downloaded \u00b7 ' + formatBytes(ch.bytes) : 'No downloads';
+    $('pc-page-delall').hidden = !count;
     const list = $('pc-page-list');
     list.textContent = '';
     const eps = episodes(ch);
@@ -328,6 +357,13 @@
 
   // A downloaded episode played to its end: ask whether to delete it (one question at a time).
   function onEnded(path) {
+    const b = bridge();
+    try { if (b && b.podcastMarkFinished) b.podcastMarkFinished(path); } catch (e) { /* asked anyway */ }
+    const a = audio();
+    if (a && a.notePodcastPosition) a.notePodcastPosition(path, 0);
+    read();                                    // "keep the latest N" may have removed it already: then nothing is left to ask about
+    register();
+    render();
     for (const ch of data.channels) {
       const ep = (ch.eps || []).find((e) => e.path === path && e.s === 'done');
       if (ep) { endedQueue.push({ ch: ch, ep: ep }); break; }
@@ -340,6 +376,18 @@
     ask('Finished listening', '\u201c' + item.ep.t + '\u201d\n\nDelete this episode to free up space?', [
       { label: 'Delete episode', cls: 'pc-btn-danger', run: () => removeEpisodeFile(item.ch, item.ep) },
       { label: 'Keep it', cls: 'pc-btn-ghost' },
+    ]);
+  }
+
+  function askDeleteAll(ch) {
+    const count = Number(ch.downloaded) || 0;
+    ask('Delete all downloads?', count + (count === 1 ? ' episode' : ' episodes') + ' of ' + ch.name + ' (' + formatBytes(ch.bytes) + ') will be deleted from your phone. They stay listed and can be downloaded again.', [
+      { label: 'Delete all', cls: 'pc-btn-danger', run: () => {
+        const b = bridge();
+        try { if (b && b.podcastDeleteAll) b.podcastDeleteAll(ch.id); } catch (e) { /* still downloaded */ }
+        read(); register(); render();
+      } },
+      { label: 'Cancel', cls: 'pc-btn-ghost' },
     ]);
   }
 
@@ -416,6 +464,28 @@
       ch.notify = on;
       toast(on ? 'You will be notified of new videos.' : 'Notifications for this channel are off.');
     });
+    $('pc-page-auto').addEventListener('change', () => {
+      const ch = channelOf(openId);
+      if (!ch) return;
+      ch.auto = $('pc-page-auto').checked;
+      $('pc-page-wifi-row').hidden = !ch.auto;
+      try { const b = bridge(); if (b && b.podcastSetAuto) b.podcastSetAuto(ch.id, ch.auto); } catch (e) { /* unchanged */ }
+      toast(ch.auto ? 'New videos will download by themselves.' : 'Automatic downloads are off.');
+    });
+    $('pc-page-wifi').addEventListener('change', () => {
+      const ch = channelOf(openId);
+      if (!ch) return;
+      ch.wifi = $('pc-page-wifi').checked;
+      try { const b = bridge(); if (b && b.podcastSetWifiOnly) b.podcastSetWifiOnly(ch.id, ch.wifi); } catch (e) { /* unchanged */ }
+    });
+    $('pc-page-keep').addEventListener('change', () => {
+      const ch = channelOf(openId);
+      if (!ch) return;
+      ch.keep = parseInt($('pc-page-keep').value, 10) || 0;
+      try { const b = bridge(); if (b && b.podcastSetKeep) b.podcastSetKeep(ch.id, ch.keep); } catch (e) { /* unchanged */ }
+      if (ch.keep) toast('Finished episodes beyond the latest ' + ch.keep + ' will be deleted.');
+    });
+    $('pc-page-delall').addEventListener('click', () => { const ch = channelOf(openId); if (ch) askDeleteAll(ch); });
     $('pc-page-remove').addEventListener('click', () => { const ch = channelOf(openId); if (ch) askRemoveChannel(ch); });
     $('pc-add-cancel').addEventListener('click', closeAdd);
     $('pc-add-ok').addEventListener('click', submitAdd);
@@ -431,6 +501,24 @@
     if (layer && !layer.classList.contains('hidden')) { closePage(); return true; }
     return false;
   }
+
+  /* ---- resume position: saved while an episode plays (about every 5 s) and when it is paused ---- */
+  const savedAt = new Map();
+  let wasPlaying = false;
+  function saveProgress() {
+    const a = audio();
+    const b = bridge();
+    const pb = a && a.getPodcastPlayback ? a.getPodcastPlayback() : null;
+    if (!pb || !b || !b.podcastSaveProgress) { wasPlaying = false; return; }
+    const worthSaving = pb.playing || wasPlaying;
+    wasPlaying = !!pb.playing;
+    if (!worthSaving || !(pb.positionSec > 0)) return;
+    if (Math.abs(pb.positionSec - (savedAt.get(pb.path) || 0)) < 2) return;
+    savedAt.set(pb.path, pb.positionSec);
+    try { b.podcastSaveProgress(pb.path, pb.positionSec, pb.durationSec || 0); } catch (e) { /* next time */ }
+    if (a.notePodcastPosition) a.notePodcastPosition(pb.path, pb.positionSec);
+  }
+  if (typeof root.setInterval === 'function') root.setInterval(() => { if (enabled()) saveProgress(); }, 5000);
 
   /* ---- native -> page ---- */
   root.onPodcastChanged = function () { refresh(); };
@@ -450,11 +538,16 @@
     toast(count < 0 ? 'Could not check right now.' : count === 0 ? 'No new videos.' : count === 1 ? '1 new video.' : count + ' new videos.');
   };
   root.onPodcastEpisodeEnded = onEnded;
+  root.onPodcastSpeedChanged = function (channelId, rate) {
+    const ch = channelOf(channelId);
+    if (ch) ch.speed = rate;
+    try { const b = bridge(); if (b && b.podcastSetSpeed) b.podcastSetSpeed(channelId, rate); } catch (e) { /* not remembered */ }
+  };
 
   if ($('pc-page-layer') && $('pc-add-layer') && $('pc-confirm-layer')) bind();
   syncEnabled();
   refresh();
 
-  root.PodcastsUI = { refresh: refresh, openChannel: openChannel, closePage: closePage, back: back, metaText: metaText, setEnabled: setEnabled, isEnabled: enabled };
+  root.PodcastsUI = { saveProgress: saveProgress, formatLength: formatLength, formatBytes: formatBytes, refresh: refresh, openChannel: openChannel, closePage: closePage, back: back, metaText: metaText, setEnabled: setEnabled, isEnabled: enabled };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.PodcastsUI;
 })(typeof window !== 'undefined' ? window : this);
