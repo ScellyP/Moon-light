@@ -17,7 +17,10 @@
    Downloaded episodes are registered with NovelAudio.registerPodcastTracks(): playable, but not part of the music
    library (not in All songs, Search, playlists or Recently played).
 
-   window.PodcastsUI = { refresh(), openChannel(id), closePage(), back() }   back() = true when it closed something.
+   Podcasts is a feature switched on in Settings > Podcasts (podcastsEnabled, off by default): off hides the Home shelf and
+   the native side checks nothing.
+
+   window.PodcastsUI = { refresh(), openChannel(id), closePage(), back(), setEnabled(), isEnabled() }   back() = true when it closed something.
    ========================================================================= */
 (function (root) {
   'use strict';
@@ -25,6 +28,7 @@
   const doc = root.document;
   if (!doc) return;
   const shelf = doc.getElementById('sp-shelf-podcasts-row');
+  const section = doc.getElementById('sp-shelf-podcasts');
   if (!shelf) return;
 
   const $ = (id) => doc.getElementById(id);
@@ -214,7 +218,34 @@
     if (openId) renderPage();
   }
 
+  // The feature is switched on in Settings (podcastsEnabled, off by default). Off: the Home shelf is hidden, no episode is
+  // playable, and the native side stops checking (it is told on every launch and on every change).
+  function enabled() {
+    const a = audio();
+    return !!(a && a.getSetting && a.getSetting('podcastsEnabled') === true);
+  }
+  function syncEnabled() {
+    const on = enabled();
+    if (section) section.hidden = !on;
+    try { const b = bridge(); if (b && b.podcastSetEnabled) b.podcastSetEnabled(on); } catch (e) { /* the next launch tells it */ }
+    return on;
+  }
+  function setEnabled() {
+    const on = syncEnabled();
+    if (!on) { closeAll(); registerNone(); } else { refresh(); }
+  }
+  function registerNone() {
+    const a = audio();
+    try { if (a && a.registerPodcastTracks) a.registerPodcastTracks([]); } catch (e) { /* the player is not ready */ }
+  }
+  function closeAll() {
+    ['pc-confirm-layer', 'pc-add-layer', 'pc-page-layer'].forEach((id) => { const l = $(id); if (l) l.classList.add('hidden'); });
+    openId = null;
+    endedQueue.length = 0;
+  }
+
   function refresh() {
+    if (!enabled()) return;
     read();
     register();
     render();
@@ -312,23 +343,21 @@
     ]);
   }
 
+  // Removing a channel stops its downloads and deletes its downloaded episodes (done by the native side).
   function askRemoveChannel(ch) {
     const hasFiles = episodes(ch).some((e) => e.s === 'done');
-    const buttons = [];
-    if (hasFiles) {
-      buttons.push({ label: 'Remove and delete episodes', cls: 'pc-btn-danger', run: () => removeChannel(ch, true) });
-      buttons.push({ label: 'Remove, keep the files', cls: 'pc-btn-ghost', run: () => removeChannel(ch, false) });
-    } else {
-      buttons.push({ label: 'Remove channel', cls: 'pc-btn-danger', run: () => removeChannel(ch, false) });
-    }
-    buttons.push({ label: 'Cancel', cls: 'pc-btn-ghost' });
-    ask('Remove ' + ch.name + '?', hasFiles
-      ? 'Downloaded episodes can be deleted from your phone as well.'
-      : 'You can add it again at any time.', buttons);
+    const busy = episodes(ch).some((e) => e.s === 'queued' || e.s === 'downloading');
+    const effects = [];
+    if (busy) effects.push('Downloads in progress are stopped.');
+    if (hasFiles) effects.push('Downloaded episodes are deleted from your phone.');
+    ask('Remove ' + ch.name + '?', effects.length ? effects.join(' ') : 'You can add it again at any time.', [
+      { label: 'Remove channel', cls: 'pc-btn-danger', run: () => removeChannel(ch) },
+      { label: 'Cancel', cls: 'pc-btn-ghost' },
+    ]);
   }
-  function removeChannel(ch, deleteFiles) {
+  function removeChannel(ch) {
     const b = bridge();
-    try { if (b && b.podcastRemove) b.podcastRemove(ch.id, !!deleteFiles); } catch (e) { /* still listed */ }
+    try { if (b && b.podcastRemove) b.podcastRemove(ch.id); } catch (e) { /* still listed */ }
     closePage();
     read();
     register();
@@ -423,8 +452,9 @@
   root.onPodcastEpisodeEnded = onEnded;
 
   if ($('pc-page-layer') && $('pc-add-layer') && $('pc-confirm-layer')) bind();
+  syncEnabled();
   refresh();
 
-  root.PodcastsUI = { refresh: refresh, openChannel: openChannel, closePage: closePage, back: back, metaText: metaText };
+  root.PodcastsUI = { refresh: refresh, openChannel: openChannel, closePage: closePage, back: back, metaText: metaText, setEnabled: setEnabled, isEnabled: enabled };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.PodcastsUI;
 })(typeof window !== 'undefined' ? window : this);

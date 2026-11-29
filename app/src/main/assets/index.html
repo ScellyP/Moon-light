@@ -1292,7 +1292,8 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: var(--faint); }
 #pc-page { box-sizing: border-box; width: 100%; padding: 0 0 calc(24px + env(safe-area-inset-bottom, 0px)); }
 .pc-page-top { display: flex; align-items: center; gap: 12px; padding: 8px 12px; min-height: 56px; }
 .pc-page-top h1 { flex: 1 1 auto; min-width: 0; margin: 0; font: 700 20px/1.2 var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pc-notify { padding: 6px 20px; }
+label.sd-switch.pc-notify { padding: 8px 20px; box-sizing: border-box; }
+.pc-notify .sd-switch-text { flex: 1 1 auto; }
 .pc-eps { display: flex; flex-direction: column; gap: 22px; padding: 12px 20px 8px; }
 .pc-ep { display: flex; flex-direction: column; gap: 8px; }
 .pc-thumb { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: color-mix(in srgb, var(--text) 10%, var(--bg)); }
@@ -3807,7 +3808,7 @@ body.settings-open #srch-input { pointer-events: none; }
             <h2 id="audio-playlists-heading">Constellations</h2>
             <div id="sp-shelf-lists-row" class="sp-shelf-row"></div>
           </section>
-          <section id="sp-shelf-podcasts" class="sp-shelf" aria-label="Podcast channels">
+          <section id="sp-shelf-podcasts" class="sp-shelf" aria-label="Podcast channels" hidden>
             <h2>Podcast channels</h2>
             <div id="sp-shelf-podcasts-row" class="sp-shelf-row"></div>
           </section>
@@ -4114,6 +4115,14 @@ body.settings-open #srch-input { pointer-events: none; }
         <label class="sd-switch" for="set-dupes">
           <span class="sd-switch-text">Remove duplicate songs<small>After a scan, copies of the same song (same title and artist, or the same source link) are moved to Moonlight/Duplicates.</small></span>
           <input type="checkbox" id="set-dupes" checked>
+        </label>
+      </section>
+
+      <section class="sd-group" aria-labelledby="sd-podcasts">
+        <h3 class="sd-title" id="sd-podcasts">Podcasts</h3>
+        <label class="sd-switch" for="set-podcasts">
+          <span class="sd-switch-text">Podcast channels<small>Follow YouTube channels on Home like podcasts: see their new videos, get notified, and download episodes as mp3 into their own Podcasts folder. Off until you switch it on.</small></span>
+          <input type="checkbox" id="set-podcasts">
         </label>
       </section>
 

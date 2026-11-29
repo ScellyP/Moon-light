@@ -41,6 +41,7 @@ data class DownloadNotifState(
     val etaSeconds: Long = -1L,
     val downloaded: String = "",
     val totalSize: String = "",
+    val isPodcast: Boolean = false,      // every running download is a podcast episode (Podcasts.kt)
 )
 
 /**
@@ -402,6 +403,8 @@ class DownloadForegroundService : Service() {
                 state.isPlaylist && state.playlistTitle.isNotBlank() ->
                     "Downloading \u201c${state.playlistTitle}\u201d"
                 state.isPlaylist -> "Downloading playlist"
+                state.isPodcast && state.activeCount > 1 -> "Downloading ${state.activeCount} podcasts"
+                state.isPodcast -> "Downloading podcast"
                 state.activeCount > 1 -> "Downloading ${state.activeCount} songs"
                 else -> "Downloading song"
             }

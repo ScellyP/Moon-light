@@ -420,6 +420,14 @@ class SongDownloader private constructor(
         return true
     }
 
+    /** Stops one running download (Podcasts: an episode of a channel that was removed); it then reports "Stopped" by itself. */
+    fun cancelJob(jobId: String) {
+        val running = synchronized(lock) { jobId in downloading }
+        if (!running) return
+        cancelled.add(jobId)
+        try { YoutubeDL.getInstance().destroyProcessById(jobId) } catch (e: Exception) { /* already over */ }
+    }
+
     /** Stops every running download; each then reports "Stopped" by itself. */
     fun cancel() {
         val ids = synchronized(lock) {
@@ -540,6 +548,7 @@ class SongDownloader private constructor(
             etaSeconds = firstMetric?.eta ?: -1L,
             downloaded = firstMetric?.downloaded ?: "",
             totalSize = firstMetric?.total ?: "",
+            isPodcast = downloading.all { it.startsWith("pod-") },
         )
     }
 

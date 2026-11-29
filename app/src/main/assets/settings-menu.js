@@ -287,6 +287,9 @@
     if (root.SpotifyUI && root.SpotifyUI.refreshTint) root.SpotifyUI.refreshTint();
   }, false);
   bindSwitch('set-bt', 'btAutoStart', null);
+  bindSwitch('set-podcasts', 'podcastsEnabled', function (on) {
+    if (root.PodcastsUI && root.PodcastsUI.setEnabled) root.PodcastsUI.setEnabled(on);   // podcasts.js reads the setting itself at start-up
+  }, false);
   bindSwitch('set-dupes', 'removeDuplicates', null);
   bindSwitch('set-bg-dl', 'backgroundDownloads', function (on) {
     // Tell the native side immediately so SongDownloader can honour it mid-download.

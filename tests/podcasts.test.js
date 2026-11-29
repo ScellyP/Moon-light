@@ -75,7 +75,8 @@ check('an episode that plays to its end tells the Podcasts page', () => {
 
 /* ============ the page ============ */
 function page(channels, extra) {
-  const ids = ['sp-shelf-podcasts-row', 'pc-page-layer', 'pc-page-back', 'pc-page-icon', 'pc-page-title', 'pc-page-check', 'pc-page-notify',
+  let enabledSetting = !(extra && extra.disabled);
+  const ids = ['sp-shelf-podcasts', 'sp-shelf-podcasts-row', 'pc-page-layer', 'pc-page-back', 'pc-page-icon', 'pc-page-title', 'pc-page-check', 'pc-page-notify',
     'pc-page-list', 'pc-page-remove', 'pc-add-layer', 'pc-add-input', 'pc-add-status', 'pc-add-cancel', 'pc-add-ok', 'pc-confirm-layer',
     'pc-confirm-title', 'pc-confirm-text', 'pc-confirm-actions'];
   const els = {};
@@ -95,12 +96,14 @@ function page(channels, extra) {
       podcastImage: (k) => (k === 'c:UC1' ? 'data:image/jpeg;base64,ICON' : ''),
       podcastDownload: (c, v) => { calls.push(['download', c, v]); return true; },
       podcastDeleteEpisode: (c, v) => { calls.push(['deleteEpisode', c, v]); return true; },
-      podcastRemove: (c, d) => { calls.push(['remove', c, d]); return true; },
+      podcastRemove: (c) => { calls.push(['remove', c]); return true; },
       podcastSetNotify: (c, on) => { calls.push(['notify', c, on]); return true; },
       podcastAdd: (text) => { calls.push(['add', text]); },
       podcastCheckNow: () => { calls.push(['check']); },
+      podcastSetEnabled: (on) => { calls.push(['enabled', on]); },
     }, (extra && extra.bridge) || {}),
     NovelAudio: {
+      getSetting: (k) => (k === 'podcastsEnabled' ? enabledSetting : undefined),
       registerPodcastTracks: (l) => { calls.push(['register', l.map((x) => x.path)]); },
       playPodcast: (p) => { calls.push(['play', p]); return true; },
     },
@@ -108,7 +111,7 @@ function page(channels, extra) {
   };
   win.window = win;
   vm.runInNewContext(SRC, win);
-  return { win, els, calls, toasts, setState: (s) => { state = s; } };
+  return { win, els, calls, toasts, setState: (s) => { state = s; }, setSetting: (v) => { enabledSetting = v; } };
 }
 const click = (n) => (n.listeners.click || []).forEach((f) => f({ target: n }));
 const buttons = (root, cls) => findAll(root, hasClass(cls));
@@ -236,19 +239,25 @@ check('adding a channel: empty is refused, an error is shown, success closes the
   assert.strictEqual(p.els['sp-shelf-podcasts-row'].children.length, 4);
 });
 
-check('removing a channel with downloads offers to delete them or keep them', () => {
+check('removing a channel asks once, says what happens, and the native side stops and deletes', () => {
   const p = page(CH);
   p.win.PodcastsUI.openChannel('UC1');
   click(p.els['pc-page-remove']);
   const btns = () => findAll(p.els['pc-confirm-actions'], (n) => n.tag === 'button');
-  assert.deepStrictEqual(btns().map((b) => b.textContent), ['Remove and delete episodes', 'Remove, keep the files', 'Cancel']);
+  assert.deepStrictEqual(btns().map((b) => b.textContent), ['Remove channel', 'Cancel']);
+  const text = p.els['pc-confirm-text'].textContent;
+  assert.ok(text.includes('Downloads in progress are stopped.') && text.includes('Downloaded episodes are deleted from your phone.'));
+  assert.ok(p.calls.every((c) => c[0] !== 'remove'), 'nothing happens before the answer');
+  click(btns()[1]);                                           // Cancel
+  assert.ok(p.calls.every((c) => c[0] !== 'remove'));
+  click(p.els['pc-page-remove']);
   click(btns()[0]);
-  same(p.calls.filter((c) => c[0] === 'remove')[0], ['remove', 'UC1', true]);
+  same(p.calls.filter((c) => c[0] === 'remove')[0], ['remove', 'UC1']);
   assert.ok(p.els['pc-page-layer'].classList.contains('hidden'));
   const q = page(CH);
   q.win.PodcastsUI.openChannel('UC2');
   click(q.els['pc-page-remove']);
-  assert.deepStrictEqual(findAll(q.els['pc-confirm-actions'], (n) => n.tag === 'button').map((b) => b.textContent), ['Remove channel', 'Cancel']);
+  assert.strictEqual(q.els['pc-confirm-text'].textContent, 'You can add it again at any time.');
 });
 
 check('Back closes the question first, then the add box, then the channel page', () => {
@@ -291,6 +300,42 @@ check('page structure: shelf after the playlists, layers, script order, no dock 
   assert.ok(kt.includes('"/storage/emulated/0/Moonlight/Podcasts"'));
   const sd = fs.readFileSync(path.join(__dirname, '../app/src/main/java/com/scell/moonlight/SongDownloader.kt'), 'utf8');
   assert.ok(!/placePodcastNative[\s\S]{0,900}ensureSongsDir/.test(sd), 'podcasts never go through the Songs folder code');
+});
+
+check('Podcasts is a feature of Settings: off by default, the shelf stays hidden and the native side is told', () => {
+  const p = page(CH, { disabled: true });
+  assert.strictEqual(p.els['sp-shelf-podcasts'].hidden, true);
+  assert.strictEqual(p.els['sp-shelf-podcasts-row'].children.length, 0, 'nothing is built while it is off');
+  same(p.calls.filter((c) => c[0] === 'enabled')[0], ['enabled', false]);
+  assert.ok(p.calls.every((c) => c[0] !== 'register'), 'no episode is registered for playback');
+});
+
+check('switching it on shows the shelf and loads the channels; switching it off hides everything again', () => {
+  const p = page(CH, { disabled: true });
+  p.setSetting(true);
+  p.win.PodcastsUI.setEnabled();
+  assert.strictEqual(p.els['sp-shelf-podcasts'].hidden, false);
+  assert.strictEqual(p.els['sp-shelf-podcasts-row'].children.length, 3);
+  same(p.calls.filter((c) => c[0] === 'enabled').pop(), ['enabled', true]);
+  p.win.PodcastsUI.openChannel('UC1');
+  p.setSetting(false);
+  p.win.PodcastsUI.setEnabled();
+  assert.strictEqual(p.els['sp-shelf-podcasts'].hidden, true);
+  assert.ok(p.els['pc-page-layer'].classList.contains('hidden'), 'an open channel page is closed');
+  same(p.calls.filter((c) => c[0] === 'enabled').pop(), ['enabled', false]);
+  same(p.calls.filter((c) => c[0] === 'register').pop(), ['register', []]);
+});
+
+check('Settings has the switch (off by default), and the notification says "podcast" for podcast downloads', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/index.html'), 'utf8');
+  assert.ok(html.includes('id="set-podcasts"') && !/id="set-podcasts"[^>]*checked/.test(html));
+  assert.ok(/podcastsEnabled: false/.test(fs.readFileSync(path.join(__dirname, '../app/src/main/assets/audio-player.js'), 'utf8')));
+  assert.ok(/bindSwitch\('set-podcasts', 'podcastsEnabled'[\s\S]*?, false\)/.test(fs.readFileSync(path.join(__dirname, '../app/src/main/assets/settings-menu.js'), 'utf8')));
+  const kt = (f) => fs.readFileSync(path.join(__dirname, '../app/src/main/java/com/scell/moonlight/' + f), 'utf8');
+  assert.ok(kt('DownloadForegroundService.kt').includes('"Downloading podcast"'));
+  assert.ok(kt('SongDownloader.kt').includes('isPodcast = downloading.all { it.startsWith("pod-") }'));
+  assert.ok(/fun removeChannel\(id: String\): Boolean/.test(kt('Podcasts.kt')) && /cancelJob\("pod-\$it"\)/.test(kt('Podcasts.kt')) && /fun cancelJob\(jobId: String\)/.test(kt('SongDownloader.kt')));
+  assert.ok(/fun enabled\(\): Boolean = prefs\.getBoolean\("enabled", false\)/.test(kt('Podcasts.kt')));
 });
 
 finish();

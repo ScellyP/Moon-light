@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Podcasts: YouTube channels that behave like podcast shows (page: podcasts.js; the "Podcast channels" section on Home).
+ * It is a feature the person switches on in Settings (Podcast channels, off by default): see [PodcastManager.enabled].
  *
  * You add a channel (link, @name or channel id). From then on it is checked for new videos through YouTube's free
  * channel feed (see [PodcastFeed]; the "long videos only" feed keeps Shorts out):
@@ -150,6 +151,14 @@ class PodcastManager private constructor(private val app: Context) {
         channel.put("seen", out)
     }
 
+    /** Podcasts is a feature switched on in Settings; off by default. While off nothing is checked or scheduled. */
+    fun enabled(): Boolean = prefs.getBoolean("enabled", false)
+
+    fun setEnabled(on: Boolean) {
+        prefs.edit().putBoolean("enabled", on).apply()
+        ensureScheduled()
+    }
+
     fun channelCount(): Int = synchronized(lock) { channelsOf(load()).length() }
 
     private fun folderFor(channelName: String): String = SongNames.cleanFolder(channelName).ifEmpty { "Channel" }
@@ -225,9 +234,14 @@ class PodcastManager private constructor(private val app: Context) {
         return null
     }
 
-    /** Removes a channel. [deleteFiles]: also delete its downloaded episodes (otherwise the files stay on the phone). */
-    fun removeChannel(id: String, deleteFiles: Boolean): Boolean {
+    /**
+     * Removes a channel: its downloads in progress are stopped, its queued episodes dropped, and its downloaded
+     * episodes (and cached pictures) deleted from the phone.
+     */
+    fun removeChannel(id: String): Boolean {
         val paths = ArrayList<String>()
+        val videos = ArrayList<String>()
+        val running = ArrayList<String>()
         val removed = synchronized(lock) {
             val root = load()
             val list = channelsOf(root)
@@ -238,7 +252,13 @@ class PodcastManager private constructor(private val app: Context) {
                 if (c.optString("id") == id) {
                     found = true
                     val eps = c.optJSONArray("eps") ?: JSONArray()
-                    for (k in 0 until eps.length()) eps.optJSONObject(k)?.optString("path")?.let { if (it.isNotEmpty()) paths.add(it) }
+                    for (k in 0 until eps.length()) {
+                        val e = eps.optJSONObject(k) ?: continue
+                        videos.add(e.optString("v"))
+                        if (e.optString("path").isNotEmpty()) paths.add(e.optString("path"))
+                        val state = e.optString("s")
+                        if (state == "queued" || state == "downloading") running.add(e.optString("v"))
+                    }
                 } else {
                     out.put(c)
                 }
@@ -250,10 +270,17 @@ class PodcastManager private constructor(private val app: Context) {
             found
         }
         if (removed) {
-            if (deleteFiles) paths.forEach { deleteFileSafely(it) }
+            // Stop what is running (a queued episode finds the channel gone when its turn comes), then delete.
+            val downloader = SongDownloader.getInstance(app)
+            running.forEach { downloader.cancelJob("pod-$it") }
+            paths.forEach { deleteFileSafely(it) }
+            videos.forEach {
+                dismissNotification(it)
+                File(imageDir, "v_$it.jpg").delete()
+            }
             File(imageDir, "c_$id.jpg").delete()
             ensureScheduled()
-            changed(deleteFiles)
+            changed(paths.isNotEmpty())
         }
         return removed
     }
@@ -310,6 +337,7 @@ class PodcastManager private constructor(private val app: Context) {
 
     /** Looks at every channel once. Blocks on the network. Returns how many new videos were found. */
     fun checkAll(): Int {
+        if (!enabled()) return 0
         val ids = ArrayList<String>()
         synchronized(lock) {
             val list = channelsOf(load())
@@ -406,13 +434,22 @@ class PodcastManager private constructor(private val app: Context) {
         return true
     }
 
+    private fun channelExists(channelId: String): Boolean = synchronized(lock) { findChannel(load(), channelId) != null }
+
     private fun runDownload(channelId: String, videoId: String, title: String, channelName: String) {
+        if (!channelExists(channelId)) return                 // the channel was removed while this episode waited
         setState(channelId, videoId, "downloading", "")
         val downloader = SongDownloader.getInstance(app)
         val url = "https://www.youtube.com/watch?v=$videoId"
         val staged = awaitJob { cb -> downloader.stageNative("pod-$videoId", url, cb) }
         if (staged.first != "done") return finishEpisode(channelId, videoId, "failed", staged.second, title)
 
+        if (!channelExists(channelId)) {                       // removed while it was downloading: throw the file away
+            try {
+                if (SongDownloader.isStagedPath(staged.second)) File(staged.second).parentFile?.deleteRecursively()
+            } catch (e: Exception) { /* a leftover in the hidden staging folder is harmless */ }
+            return
+        }
         val destination = PODCAST_DIR + "/" + folderFor(channelName)
         val placed = awaitJob { cb -> downloader.placePodcastNative("podp-$videoId", staged.second, destination, videoId, cb) }
         if (placed.first != "done") {
@@ -420,6 +457,10 @@ class PodcastManager private constructor(private val app: Context) {
                 if (SongDownloader.isStagedPath(staged.second)) File(staged.second).parentFile?.deleteRecursively()
             } catch (e: Exception) { /* a leftover in the hidden staging folder is harmless */ }
             return finishEpisode(channelId, videoId, "failed", placed.second, title)
+        }
+        if (!channelExists(channelId)) {                       // removed while it was being saved
+            deleteFileSafely(placed.second)
+            return
         }
         finishEpisode(channelId, videoId, "done", placed.second, title)
     }
@@ -479,7 +520,7 @@ class PodcastManager private constructor(private val app: Context) {
     fun ensureScheduled() {
         val scheduler = app.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
         try {
-            if (channelCount() == 0) {
+            if (!enabled() || channelCount() == 0) {
                 scheduler.cancel(JOB_ID)
                 return
             }

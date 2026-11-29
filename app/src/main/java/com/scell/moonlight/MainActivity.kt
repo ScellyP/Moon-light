@@ -572,7 +572,7 @@ class MainActivity : ComponentActivity() {
         // for a little after launch (not while the splash and the library scan are busy).
         podcasts.pageEvents = { fn, args -> runOnUiThread { callPage(fn, args) } }
         podcasts.ensureScheduled()
-        if (podcasts.channelCount() > 0) {
+        if (podcasts.enabled() && podcasts.channelCount() > 0) {
             screenHandler.postDelayed({ Thread { try { podcasts.checkAll() } catch (e: Exception) { /* next time */ } }.start() }, 12000L)
         }
         // A few seconds after launch, so the check does not compete with the splash and the library scan.
@@ -1675,6 +1675,10 @@ class MainActivity : ComponentActivity() {
         // and is told about changes through window.onPodcastChanged(libraryChanged). podcastAdd answers through
         // window.onPodcastAdded(ok, message); podcastCheckNow through window.onPodcastChecked(newVideoCount, -1 = failed).
         // podcastImage("c:<channel id>" | "v:<video id>") is a channel icon or a thumbnail as a data: URI ("" = not here yet).
+        // podcastSetEnabled: the Settings switch "Podcast channels" (off by default); the page sends it on every launch.
+        @JavascriptInterface
+        fun podcastSetEnabled(on: Boolean) { podcasts.setEnabled(on) }
+
         @JavascriptInterface
         fun podcastList(): String = podcasts.listJson()
 
@@ -1687,7 +1691,7 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
-        fun podcastRemove(id: String, deleteFiles: Boolean): Boolean = podcasts.removeChannel(id, deleteFiles)
+        fun podcastRemove(id: String): Boolean = podcasts.removeChannel(id)      // also stops its downloads and deletes its episodes
 
         @JavascriptInterface
         fun podcastSetNotify(id: String, on: Boolean): Boolean = podcasts.setNotify(id, on)
