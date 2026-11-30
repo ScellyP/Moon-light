@@ -345,7 +345,7 @@ class SongDownloader private constructor(
             return
         }
 
-        val cleanFolder = SongNames.cleanFolderName(folder).ifEmpty { "Songs" }
+        val cleanFolder = SongNames.cleanFolder(folder).ifEmpty { "Songs" }
         val targetDir = File("/storage/emulated/0/Moonlight/Songs", if (cleanFolder == "Songs") "" else cleanFolder)
         try { targetDir.mkdirs() } catch (_: Exception) {}
 
