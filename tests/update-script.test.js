@@ -8,6 +8,12 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
+const bashProbe = spawnSync('bash', ['-c', 'exit 0'], { encoding: 'utf8' });
+if (bashProbe.error || bashProbe.status !== 0) {
+  console.log('(bash not available: Termux update script checks skipped)');
+  process.exit(0);
+}
+
 const SCRIPT = path.join(__dirname, '../tools/update-moonlight.sh');
 const APK_BYTES = Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.from('pretend moonlight apk '.repeat(50))]);
 const SHA = crypto.createHash('sha256').update(APK_BYTES).digest('hex');

@@ -53,6 +53,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.Executors
 import java.io.File
 import java.io.FileInputStream
 import java.io.FilterInputStream
@@ -224,6 +225,10 @@ class MainActivity : ComponentActivity() {
     // and song-download.js). Application-scoped so active downloads survive MainActivity.onDestroy().
     private val songDownloader: SongDownloader by lazy {
         SongDownloader.getInstance(applicationContext)
+    }
+
+    private val ytmExecutor by lazy {
+        Executors.newCachedThreadPool()
     }
 
     fun notifySongDownloadProgress(jobId: String, progressJson: String) {
@@ -1349,6 +1354,143 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 false
             }
+        }
+
+        // --- YouTube Music Artist & Song Browse / Search Bridge ---
+
+        @JavascriptInterface
+        fun ytmSearch(query: String, jobId: String) {
+            ytmExecutor.execute {
+                try {
+                    val auth = YtMusicAuth.buildHeaders(filesDir)
+                    if (auth is YtMusicAuth.Result.Failure.SessionExpired) {
+                        runOnUiThread {
+                            callPage("onYtmSearch", JSONObject.quote(jobId) + ", " + JSONObject.quote("SESSION_EXPIRED") + ", " + JSONObject.quote(auth.message))
+                        }
+                        return@execute
+                    }
+                    val authSuccess = auth as? YtMusicAuth.Result.Success
+                    val result = YtMusicBrowse.search(query, authSuccess)
+                    val json = YtMusicBrowse.searchResultToJson(result)
+                    runOnUiThread {
+                        callPage("onYtmSearch", JSONObject.quote(jobId) + ", " + JSONObject.quote("OK") + ", " + JSONObject.quote(json))
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        callPage("onYtmSearch", JSONObject.quote(jobId) + ", " + JSONObject.quote("ERROR") + ", " + JSONObject.quote(e.message ?: "Search failed"))
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun ytmSearchArtist(query: String, jobId: String) {
+            ytmExecutor.execute {
+                try {
+                    val auth = YtMusicAuth.buildHeaders(filesDir)
+                    if (auth is YtMusicAuth.Result.Failure.SessionExpired) {
+                        runOnUiThread {
+                            callPage("onYtmSearchArtist", JSONObject.quote(jobId) + ", " + JSONObject.quote("SESSION_EXPIRED") + ", " + JSONObject.quote(auth.message))
+                        }
+                        return@execute
+                    }
+                    val authSuccess = auth as? YtMusicAuth.Result.Success
+                    val artists = YtMusicBrowse.searchArtist(query, authSuccess)
+                    val json = YtMusicBrowse.artistsToJson(artists)
+                    runOnUiThread {
+                        callPage("onYtmSearchArtist", JSONObject.quote(jobId) + ", " + JSONObject.quote("OK") + ", " + JSONObject.quote(json))
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        callPage("onYtmSearchArtist", JSONObject.quote(jobId) + ", " + JSONObject.quote("ERROR") + ", " + JSONObject.quote(e.message ?: "Artist search failed"))
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun ytmSearchSongs(query: String, jobId: String) {
+            ytmExecutor.execute {
+                try {
+                    val auth = YtMusicAuth.buildHeaders(filesDir)
+                    if (auth is YtMusicAuth.Result.Failure.SessionExpired) {
+                        runOnUiThread {
+                            callPage("onYtmSearchSongs", JSONObject.quote(jobId) + ", " + JSONObject.quote("SESSION_EXPIRED") + ", " + JSONObject.quote(auth.message))
+                        }
+                        return@execute
+                    }
+                    val authSuccess = auth as? YtMusicAuth.Result.Success
+                    val tracks = YtMusicBrowse.searchSongs(query, authSuccess)
+                    val json = YtMusicBrowse.tracksToJson(tracks)
+                    runOnUiThread {
+                        callPage("onYtmSearchSongs", JSONObject.quote(jobId) + ", " + JSONObject.quote("OK") + ", " + JSONObject.quote(json))
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        callPage("onYtmSearchSongs", JSONObject.quote(jobId) + ", " + JSONObject.quote("ERROR") + ", " + JSONObject.quote(e.message ?: "Songs search failed"))
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun ytmArtistSections(artistId: String, jobId: String) {
+            ytmExecutor.execute {
+                try {
+                    val auth = YtMusicAuth.buildHeaders(filesDir)
+                    if (auth is YtMusicAuth.Result.Failure.SessionExpired) {
+                        runOnUiThread {
+                            callPage("onYtmArtistSections", JSONObject.quote(jobId) + ", " + JSONObject.quote("SESSION_EXPIRED") + ", " + JSONObject.quote(auth.message))
+                        }
+                        return@execute
+                    }
+                    val authSuccess = auth as? YtMusicAuth.Result.Success
+                    val sections = YtMusicBrowse.artistSections(artistId, authSuccess)
+                    val json = YtMusicBrowse.sectionsToJson(sections)
+                    runOnUiThread {
+                        callPage("onYtmArtistSections", JSONObject.quote(jobId) + ", " + JSONObject.quote("OK") + ", " + JSONObject.quote(json))
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        callPage("onYtmArtistSections", JSONObject.quote(jobId) + ", " + JSONObject.quote("ERROR") + ", " + JSONObject.quote(e.message ?: "Fetching sections failed"))
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun ytmSectionTracks(sectionId: String, continuation: String, jobId: String) {
+            ytmExecutor.execute {
+                try {
+                    val auth = YtMusicAuth.buildHeaders(filesDir)
+                    if (auth is YtMusicAuth.Result.Failure.SessionExpired) {
+                        runOnUiThread {
+                            callPage("onYtmSectionTracks", JSONObject.quote(jobId) + ", " + JSONObject.quote("SESSION_EXPIRED") + ", " + JSONObject.quote(auth.message))
+                        }
+                        return@execute
+                    }
+                    val authSuccess = auth as? YtMusicAuth.Result.Success
+                    val page = YtMusicBrowse.sectionTracks(sectionId, continuation.ifBlank { null }, authSuccess)
+                    val json = YtMusicBrowse.tracksPageToJson(page)
+                    runOnUiThread {
+                        callPage("onYtmSectionTracks", JSONObject.quote(jobId) + ", " + JSONObject.quote("OK") + ", " + JSONObject.quote(json))
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        callPage("onYtmSectionTracks", JSONObject.quote(jobId) + ", " + JSONObject.quote("ERROR") + ", " + JSONObject.quote(e.message ?: "Fetching tracks failed"))
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun ytmBulkDownload(tracksJson: String, folder: String, jobId: String): Boolean {
+            return songDownloader.startBulkDownload(tracksJson, folder, jobId)
+        }
+
+        @JavascriptInterface
+        fun ytmCancelBulkDownload(jobId: String): Boolean {
+            return songDownloader.cancelBulkDownload(jobId)
         }
 
         // The text on the clipboard ("" if none), for the "Click to paste" button. Android only lets

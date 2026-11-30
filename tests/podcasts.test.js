@@ -146,12 +146,13 @@ check('podcasts do not crossfade, and the controls row is only for podcasts', ()
 /* ============ the page ============ */
 function page(channels, extra) {
   let enabledSetting = !(extra && extra.disabled);
-  const ids = ['sp-shelf-podcasts', 'sp-shelf-podcasts-row', 'pc-page-layer', 'pc-page-back', 'pc-page-icon', 'pc-page-title', 'pc-page-check', 'pc-page-notify',
-    'pc-page-list', 'pc-page-remove', 'pc-page-auto', 'pc-page-wifi', 'pc-page-wifi-row', 'pc-page-keep', 'pc-page-storage', 'pc-page-delall', 'pc-add-layer', 'pc-add-input', 'pc-add-status', 'pc-add-cancel', 'pc-add-ok', 'pc-confirm-layer',
+  const ids = ['sp-shelf-podcasts', 'sp-shelf-podcasts-row', 'pc-page-layer', 'pc-page-back', 'pc-page-icon', 'pc-page-title', 'pc-page-more', 'pc-page-check', 'pc-page-notify',
+    'pc-page-list', 'pc-page-remove', 'pc-page-auto', 'pc-page-wifi', 'pc-page-wifi-row', 'pc-page-keep', 'pc-page-storage', 'pc-page-delall', 'pc-menu-layer', 'pc-menu-scrim',
+    'pc-menu-close', 'pc-menu-title', 'pc-menu-icon', 'pc-help-layer', 'pc-help-title', 'pc-help-desc', 'pc-help-ok', 'pc-add-layer', 'pc-add-input', 'pc-add-status', 'pc-add-cancel', 'pc-add-ok', 'pc-confirm-layer',
     'pc-confirm-title', 'pc-confirm-text', 'pc-confirm-actions'];
   const els = {};
   ids.forEach((id) => { els[id] = createNode('div'); });
-  ['pc-page-layer', 'pc-add-layer', 'pc-confirm-layer'].forEach((id) => els[id].classList.add('hidden'));
+  ['pc-page-layer', 'pc-menu-layer', 'pc-help-layer', 'pc-add-layer', 'pc-confirm-layer'].forEach((id) => els[id].classList.add('hidden'));
   const doc = {
     getElementById: (id) => els[id] || null, createElement: createNode, createElementNS: (ns, t) => createNode(t),
     createTextNode: (t) => { const n = createNode('#text'); n._text = t; return n; },
@@ -503,6 +504,50 @@ check('Settings has the switch (off by default), and the notification says "podc
   assert.ok(kt('SongDownloader.kt').includes('isPodcast = downloading.all { it.startsWith("pod-") }'));
   assert.ok(/fun removeChannel\(id: String\): Boolean/.test(kt('Podcasts.kt')) && /cancelJob\("pod-\$it"\)/.test(kt('Podcasts.kt')) && /fun cancelJob\(jobId: String\)/.test(kt('SongDownloader.kt')));
   assert.ok(/fun enabled\(\): Boolean = prefs\.getBoolean\("enabled", false\)/.test(kt('Podcasts.kt')));
+});
+
+check('podcast 3-dots options menu: opens bottom sheet, tapping outside or Close dismisses it, hold shows description dialog', () => {
+  const p = page(CH);
+  p.win.PodcastsUI.openChannel('UC1');
+  assert.ok(p.els['pc-menu-layer'].classList.contains('hidden'));
+
+  // 1. Tapping 3-dots button opens options sheet
+  click(p.els['pc-page-more']);
+  assert.strictEqual(p.els['pc-menu-layer'].classList.contains('hidden'), false);
+  assert.strictEqual(p.els['pc-menu-title'].textContent, 'Tom & Jerry');
+
+  // 2. Tapping scrim (top region outside the menu) closes it
+  click(p.els['pc-menu-scrim']);
+  assert.strictEqual(p.els['pc-menu-layer'].classList.contains('hidden'), true);
+
+  // 3. Re-open and close with Close button
+  click(p.els['pc-page-more']);
+  assert.strictEqual(p.els['pc-menu-layer'].classList.contains('hidden'), false);
+  click(p.els['pc-menu-close']);
+  assert.strictEqual(p.els['pc-menu-layer'].classList.contains('hidden'), true);
+
+  // 4. Feature description help dialog
+  p.win.PodcastsUI.showHelp('auto');
+  assert.strictEqual(p.els['pc-help-layer'].classList.contains('hidden'), false);
+  assert.strictEqual(p.els['pc-help-title'].textContent, 'Download new videos automatically');
+  assert.ok(p.els['pc-help-desc'].textContent.includes('automatically downloaded'));
+
+  click(p.els['pc-help-ok']);
+  assert.strictEqual(p.els['pc-help-layer'].classList.contains('hidden'), true);
+
+  // 5. Back navigation closes help first, then menu, then channel page
+  p.win.PodcastsUI.openMenu();
+  p.win.PodcastsUI.showHelp('wifi');
+  assert.strictEqual(p.win.PodcastsUI.back(), true);
+  assert.strictEqual(p.els['pc-help-layer'].classList.contains('hidden'), true);
+  assert.strictEqual(p.els['pc-menu-layer'].classList.contains('hidden'), false);
+
+  assert.strictEqual(p.win.PodcastsUI.back(), true);
+  assert.strictEqual(p.els['pc-menu-layer'].classList.contains('hidden'), true);
+  assert.strictEqual(p.els['pc-page-layer'].classList.contains('hidden'), false);
+
+  assert.strictEqual(p.win.PodcastsUI.back(), true);
+  assert.strictEqual(p.els['pc-page-layer'].classList.contains('hidden'), true);
 });
 
 finish();

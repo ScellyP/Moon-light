@@ -50,7 +50,7 @@
 
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i].trim();
-      if (!line || line.indexOf('//') === 0) {
+      if (!line || line.indexOf('//') === 0 || /^[-*•]\s*$/.test(line)) {
         flushList();
         continue;
       }

@@ -227,14 +227,28 @@
       top.appendChild(el('span', 'pc-initial', initialOf(ch.name)));
     }
     $('pc-page-title').textContent = ch.name;
-    $('pc-page-notify').checked = !!ch.notify;
-    $('pc-page-auto').checked = !!ch.auto;
-    $('pc-page-wifi').checked = ch.wifi !== false;
-    $('pc-page-wifi-row').hidden = !ch.auto;
-    $('pc-page-keep').value = String(ch.keep || 0);
+    const menuTitle = $('pc-menu-title');
+    if (menuTitle) menuTitle.textContent = ch.name;
+    const menuIcon = $('pc-menu-icon');
+    if (menuIcon) {
+      menuIcon.textContent = '';
+      if (uri) {
+        const img = el('img');
+        img.src = uri;
+        img.alt = '';
+        menuIcon.appendChild(img);
+      } else {
+        menuIcon.appendChild(el('span', 'pc-initial', initialOf(ch.name)));
+      }
+    }
+    if ($('pc-page-notify')) $('pc-page-notify').checked = !!ch.notify;
+    if ($('pc-page-auto')) $('pc-page-auto').checked = !!ch.auto;
+    if ($('pc-page-wifi')) $('pc-page-wifi').checked = ch.wifi !== false;
+    if ($('pc-page-wifi-row')) $('pc-page-wifi-row').hidden = !ch.auto;
+    if ($('pc-page-keep')) $('pc-page-keep').value = String(ch.keep || 0);
     const count = Number(ch.downloaded) || 0;
-    $('pc-page-storage').textContent = count ? count + (count === 1 ? ' episode' : ' episodes') + ' downloaded \u00b7 ' + formatBytes(ch.bytes) : 'No downloads';
-    $('pc-page-delall').hidden = !count;
+    if ($('pc-page-storage')) $('pc-page-storage').textContent = count ? count + (count === 1 ? ' episode' : ' episodes') + ' downloaded \u00b7 ' + formatBytes(ch.bytes) : 'No downloads';
+    if ($('pc-page-delall')) $('pc-page-delall').hidden = !count;
     const list = $('pc-page-list');
     list.textContent = '';
     const eps = episodes(ch);
@@ -268,9 +282,140 @@
     try { if (a && a.registerPodcastTracks) a.registerPodcastTracks([]); } catch (e) { /* the player is not ready */ }
   }
   function closeAll() {
-    ['pc-confirm-layer', 'pc-add-layer', 'pc-page-layer'].forEach((id) => { const l = $(id); if (l) l.classList.add('hidden'); });
+    ['pc-confirm-layer', 'pc-help-layer', 'pc-menu-layer', 'pc-add-layer', 'pc-page-layer'].forEach((id) => { const l = $(id); if (l) l.classList.add('hidden'); });
     openId = null;
     endedQueue.length = 0;
+  }
+
+  /* ---- podcast options menu & help descriptions ---- */
+  const FEATURE_DESCRIPTIONS = {
+    check: {
+      title: 'Check for new videos',
+      desc: 'Checks YouTube now to see if this channel has uploaded any new videos since the last check.'
+    },
+    notify: {
+      title: 'Notify me of new videos',
+      desc: 'Get an Android notification with a Download button when this channel uploads. Nothing downloads by itself.'
+    },
+    auto: {
+      title: 'Download new videos automatically',
+      desc: 'New uploads from this channel are automatically downloaded in the background as MP3 audio files.'
+    },
+    wifi: {
+      title: 'Only on Wi-Fi',
+      desc: 'When automatic downloads are enabled, new videos wait for a Wi-Fi connection to download so you save mobile data.'
+    },
+    keep: {
+      title: 'Keep the latest episodes',
+      desc: 'Finished episodes beyond this number are automatically deleted from your phone. Episodes you have not finished are never deleted.'
+    },
+    delall: {
+      title: 'Delete all downloads',
+      desc: 'Deletes all downloaded audio files for this channel from your phone to free up space. They stay listed and can be downloaded again.'
+    },
+    remove: {
+      title: 'Remove channel',
+      desc: 'Removes this channel from your podcasts, cancels active downloads, and deletes its downloaded episodes from your phone.'
+    }
+  };
+
+  function openMenu() {
+    const ch = openId ? channelOf(openId) : null;
+    if (!ch) return false;
+    const layer = $('pc-menu-layer');
+    if (!layer) return false;
+    renderPage();
+    layer.classList.remove('hidden');
+    if (root.SpotifyUI && root.SpotifyUI.syncTint) root.SpotifyUI.syncTint();
+    return true;
+  }
+
+  function closeMenu() {
+    const layer = $('pc-menu-layer');
+    if (layer) layer.classList.add('hidden');
+    return true;
+  }
+
+  const menuOpen = () => {
+    const l = $('pc-menu-layer');
+    return !!(l && !l.classList.contains('hidden'));
+  };
+
+  function showHelp(key) {
+    const info = FEATURE_DESCRIPTIONS[key];
+    if (!info) return;
+    const layer = $('pc-help-layer');
+    if (!layer) return;
+    const t = $('pc-help-title');
+    if (t) t.textContent = info.title;
+    const d = $('pc-help-desc');
+    if (d) d.textContent = info.desc;
+    layer.classList.remove('hidden');
+  }
+
+  function closeHelp() {
+    const layer = $('pc-help-layer');
+    if (layer) layer.classList.add('hidden');
+    return true;
+  }
+
+  const helpOpen = () => {
+    const l = $('pc-help-layer');
+    return !!(l && !l.classList.contains('hidden'));
+  };
+
+  function wireLongPress(element, key) {
+    if (!element || !element.addEventListener) return;
+    let timer = null;
+    let startX = 0, startY = 0;
+    let didHold = false;
+
+    function start(e) {
+      didHold = false;
+      const pt = (e.touches && e.touches[0]) ? e.touches[0] : e;
+      startX = pt.clientX || 0;
+      startY = pt.clientY || 0;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        didHold = true;
+        showHelp(key);
+      }, 500);
+    }
+
+    function move(e) {
+      if (!timer) return;
+      const pt = (e.touches && e.touches[0]) ? e.touches[0] : e;
+      const cx = pt.clientX || 0;
+      const cy = pt.clientY || 0;
+      if (Math.hypot(cx - startX, cy - startY) > 10) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    }
+
+    function cancel() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    }
+
+    element.addEventListener('touchstart', start, { passive: true });
+    element.addEventListener('touchmove', move, { passive: true });
+    element.addEventListener('touchend', cancel, { passive: true });
+    element.addEventListener('touchcancel', cancel, { passive: true });
+    element.addEventListener('mousedown', start);
+    element.addEventListener('mousemove', move);
+    element.addEventListener('mouseup', cancel);
+    element.addEventListener('mouseleave', cancel);
+
+    element.addEventListener('click', (e) => {
+      if (didHold) {
+        e.preventDefault();
+        e.stopPropagation();
+        didHold = false;
+      }
+    }, true);
   }
 
   function refresh() {
@@ -288,6 +433,8 @@
     return true;
   }
   function closePage() {
+    closeMenu();
+    closeHelp();
     openId = null;
     const layer = $('pc-page-layer');
     if (layer) layer.classList.add('hidden');
@@ -454,9 +601,24 @@
 
   /* ---- wiring ---- */
   function bind() {
-    $('pc-page-back').addEventListener('click', closePage);
-    $('pc-page-check').addEventListener('click', checkNow);
-    $('pc-page-notify').addEventListener('change', () => {
+    if ($('pc-page-back')) $('pc-page-back').addEventListener('click', closePage);
+    if ($('pc-page-more')) $('pc-page-more').addEventListener('click', openMenu);
+    if ($('pc-menu-close')) $('pc-menu-close').addEventListener('click', closeMenu);
+    if ($('pc-menu-scrim')) $('pc-menu-scrim').addEventListener('click', closeMenu);
+    if ($('pc-menu-layer')) {
+      $('pc-menu-layer').addEventListener('click', (e) => {
+        if (e.target === $('pc-menu-layer') || e.target === $('pc-menu-scrim')) closeMenu();
+      });
+    }
+    if ($('pc-help-ok')) $('pc-help-ok').addEventListener('click', closeHelp);
+    if ($('pc-help-layer')) {
+      $('pc-help-layer').addEventListener('click', (e) => {
+        if (e.target === $('pc-help-layer')) closeHelp();
+      });
+    }
+
+    if ($('pc-page-check')) $('pc-page-check').addEventListener('click', checkNow);
+    if ($('pc-page-notify')) $('pc-page-notify').addEventListener('change', () => {
       const ch = channelOf(openId);
       if (!ch) return;
       const on = $('pc-page-notify').checked;
@@ -464,38 +626,70 @@
       ch.notify = on;
       toast(on ? 'You will be notified of new videos.' : 'Notifications for this channel are off.');
     });
-    $('pc-page-auto').addEventListener('change', () => {
+    if ($('pc-page-auto')) $('pc-page-auto').addEventListener('change', () => {
       const ch = channelOf(openId);
       if (!ch) return;
       ch.auto = $('pc-page-auto').checked;
-      $('pc-page-wifi-row').hidden = !ch.auto;
+      if ($('pc-page-wifi-row')) $('pc-page-wifi-row').hidden = !ch.auto;
       try { const b = bridge(); if (b && b.podcastSetAuto) b.podcastSetAuto(ch.id, ch.auto); } catch (e) { /* unchanged */ }
       toast(ch.auto ? 'New videos will download by themselves.' : 'Automatic downloads are off.');
     });
-    $('pc-page-wifi').addEventListener('change', () => {
+    if ($('pc-page-wifi')) $('pc-page-wifi').addEventListener('change', () => {
       const ch = channelOf(openId);
       if (!ch) return;
       ch.wifi = $('pc-page-wifi').checked;
       try { const b = bridge(); if (b && b.podcastSetWifiOnly) b.podcastSetWifiOnly(ch.id, ch.wifi); } catch (e) { /* unchanged */ }
     });
-    $('pc-page-keep').addEventListener('change', () => {
+    if ($('pc-page-keep')) $('pc-page-keep').addEventListener('change', () => {
       const ch = channelOf(openId);
       if (!ch) return;
       ch.keep = parseInt($('pc-page-keep').value, 10) || 0;
       try { const b = bridge(); if (b && b.podcastSetKeep) b.podcastSetKeep(ch.id, ch.keep); } catch (e) { /* unchanged */ }
       if (ch.keep) toast('Finished episodes beyond the latest ' + ch.keep + ' will be deleted.');
     });
-    $('pc-page-delall').addEventListener('click', () => { const ch = channelOf(openId); if (ch) askDeleteAll(ch); });
-    $('pc-page-remove').addEventListener('click', () => { const ch = channelOf(openId); if (ch) askRemoveChannel(ch); });
-    $('pc-add-cancel').addEventListener('click', closeAdd);
-    $('pc-add-ok').addEventListener('click', submitAdd);
-    $('pc-add-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitAdd(); });
-    $('pc-add-layer').addEventListener('click', (e) => { if (e.target === $('pc-add-layer')) closeAdd(); });
-    $('pc-confirm-layer').addEventListener('click', (e) => { if (e.target === $('pc-confirm-layer') && confirmDone) confirmDone(); });
+    if ($('pc-page-delall')) $('pc-page-delall').addEventListener('click', () => { const ch = channelOf(openId); if (ch) askDeleteAll(ch); });
+    if ($('pc-page-remove')) $('pc-page-remove').addEventListener('click', () => { const ch = channelOf(openId); if (ch) askRemoveChannel(ch); });
+    if ($('pc-add-cancel')) $('pc-add-cancel').addEventListener('click', closeAdd);
+    if ($('pc-add-ok')) $('pc-add-ok').addEventListener('click', submitAdd);
+    if ($('pc-add-input')) $('pc-add-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitAdd(); });
+    if ($('pc-add-layer')) $('pc-add-layer').addEventListener('click', (e) => { if (e.target === $('pc-add-layer')) closeAdd(); });
+    if ($('pc-confirm-layer')) $('pc-confirm-layer').addEventListener('click', (e) => { if (e.target === $('pc-confirm-layer') && confirmDone) confirmDone(); });
+
+    // Wire long-press handlers on each option row
+    ['check', 'notify', 'auto', 'wifi', 'keep', 'delall', 'remove'].forEach((key) => {
+      let target = null;
+      if (key === 'check') target = $('pc-page-check');
+      else if (key === 'notify') target = $('pc-page-notify') ? $('pc-page-notify').parentElement : null;
+      else if (key === 'auto') target = $('pc-page-auto') ? $('pc-page-auto').parentElement : null;
+      else if (key === 'wifi') target = $('pc-page-wifi-row');
+      else if (key === 'keep') target = $('pc-page-keep') ? $('pc-page-keep').parentElement : null;
+      else if (key === 'delall') target = $('pc-page-storage-row') || $('pc-page-delall');
+      else if (key === 'remove') target = $('pc-page-remove');
+      if (target) wireLongPress(target, key);
+    });
+    if (doc.querySelectorAll) {
+      try {
+        const list = doc.querySelectorAll('[data-pc-opt]');
+        for (let i = 0; i < list.length; i++) {
+          const k = list[i].getAttribute('data-pc-opt');
+          if (k) wireLongPress(list[i], k);
+        }
+      } catch (e) { /* ignore */ }
+    }
+    if (doc.addEventListener) {
+      doc.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (helpOpen()) { closeHelp(); return; }
+          if (menuOpen()) { closeMenu(); return; }
+        }
+      });
+    }
   }
 
   function back() {
     if (questionOpen()) { if (confirmDone) confirmDone(); return true; }
+    if (helpOpen()) { closeHelp(); return true; }
+    if (menuOpen()) { closeMenu(); return true; }
     if (addOpen()) { closeAdd(); return true; }
     const layer = $('pc-page-layer');
     if (layer && !layer.classList.contains('hidden')) { closePage(); return true; }
@@ -548,6 +742,6 @@
   syncEnabled();
   refresh();
 
-  root.PodcastsUI = { saveProgress: saveProgress, formatLength: formatLength, formatBytes: formatBytes, refresh: refresh, openChannel: openChannel, closePage: closePage, back: back, metaText: metaText, setEnabled: setEnabled, isEnabled: enabled };
+  root.PodcastsUI = { saveProgress: saveProgress, formatLength: formatLength, formatBytes: formatBytes, refresh: refresh, openChannel: openChannel, closePage: closePage, openMenu: openMenu, closeMenu: closeMenu, isMenuOpen: menuOpen, showHelp: showHelp, closeHelp: closeHelp, isHelpOpen: helpOpen, back: back, metaText: metaText, setEnabled: setEnabled, isEnabled: enabled };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.PodcastsUI;
 })(typeof window !== 'undefined' ? window : this);

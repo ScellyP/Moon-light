@@ -1333,6 +1333,28 @@ label.sd-switch.pc-notify { padding: 8px 20px; box-sizing: border-box; }
 .pc-empty { padding: 28px 4px; text-align: center; color: var(--sp-sub, var(--muted)); font-size: 14px; }
 .pc-remove { display: block; margin: 18px auto 0; padding: 10px 18px; background: none; border: 0; color: var(--danger, #e77a6a); font: 700 13.5px/1 var(--font-ui); cursor: pointer; }
 
+/* Podcast channel options menu (3-dots sheet) & long-press help */
+#pc-menu-layer { z-index: 300; }
+#pc-menu-layer .sm-body { max-height: 85%; }
+.pc-menu-opt { cursor: pointer; -webkit-user-select: none; user-select: none; }
+.pc-menu-opt:active { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.pc-menu-select-row { justify-content: space-between; }
+.pc-menu-select {
+  flex: none; min-width: 74px; height: 36px; padding: 0 10px; border-radius: 8px; color: var(--text);
+  font: 700 13.5px/1 var(--font-ui); background: color-mix(in srgb, var(--text) 9%, var(--sp-bg, var(--bg)));
+  border: 1px solid color-mix(in srgb, var(--text) 20%, transparent); outline: none;
+}
+.pc-menu-storage-row { justify-content: space-between; }
+.pc-storage-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pc-storage-text small { font-size: 12px; color: var(--sp-sub, var(--muted)); font-weight: 400; }
+#pc-menu-icon {
+  flex: none; width: 48px; height: 48px; border-radius: 8px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--text) 10%, var(--bg));
+}
+#pc-menu-icon img { width: 100%; height: 100%; object-fit: cover; }
+#pc-menu-icon .pc-initial { font: 800 20px/1 var(--font-ui); color: var(--sp-sub, var(--muted)); }
+
 .pc-dialog-layer { position: fixed; inset: 0; z-index: 320; display: flex; align-items: center; justify-content: center; padding: 24px;
   background: rgba(5,6,9,.75); backdrop-filter: blur(8px); animation: fadeIn .18s ease both; }
 .pc-dialog-layer.hidden { display: none; }
@@ -3675,6 +3697,29 @@ mark.srch-hit { background: none; color: inherit; font-weight: 800; }
 .srch-none { padding: 36px 6px; text-align: center; }
 .srch-none h2 { margin: 0 0 8px; font-size: 18px; }
 body.settings-open #srch-input { pointer-events: none; }
+.srch-online-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; margin-left: 6px; }
+.srch-dym { padding: 10px 14px; margin-bottom: 12px; background: color-mix(in srgb, var(--panel-2) 80%, transparent); border: 1px solid var(--border); border-radius: 12px; font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.srch-dym-btn { background: none; border: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; padding: 0; text-decoration: underline; }
+.srch-chips-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 4px 0 10px; }
+.srch-chips-row::-webkit-scrollbar { display: none; }
+.srch-chip-btn { flex-shrink: 0; padding: 6px 14px; border-radius: 999px; border: 0; background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.srch-chip-btn.active { background: var(--accent); color: var(--accent-ink, #000); }
+.srch-dl-btn { width: 36px; height: 36px; border-radius: 50%; border: 0; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: transform .12s; }
+.srch-dl-btn:active { transform: scale(.92); }
+.srch-dl-btn .ico { width: 18px; height: 18px; }
+.srch-check-box { display: none; flex: none; width: 22px; height: 22px; border: 2px solid var(--sp-sub, var(--faint)); border-radius: 50%; place-items: center; transition: all .15s; margin-right: 6px; }
+.srch-check-box .ico { width: 13px; height: 13px; opacity: 0; stroke-width: 2.5; stroke: var(--accent-ink, #000); fill: none; transition: opacity .15s; }
+.srch-selecting .srch-check-box { display: grid; }
+.srch-selecting .srch-dl-btn { display: none; }
+.srch-selecting .srch-row { cursor: pointer; }
+.srch-row.picked .srch-check-box { background: var(--accent); border-color: var(--accent); }
+.srch-row.picked .srch-check-box .ico { opacity: 1; }
+.srch-sticky-bar { position: sticky; bottom: 0; left: 0; right: 0; z-index: 10; display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: color-mix(in srgb, var(--panel) 95%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid var(--border); box-shadow: 0 -4px 16px rgba(0,0,0,0.18); }
+.srch-sticky-bar .srch-pill { flex: 1; height: 42px; border: 0; border-radius: 999px; cursor: pointer; background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); font: 600 14px/1 var(--font-ui); transition: transform .15s; display: inline-flex; align-items: center; justify-content: center; }
+.srch-sticky-bar .srch-pill.primary { background: var(--accent); color: var(--accent-ink, #000); }
+.srch-sticky-bar .srch-pill:active { transform: scale(.97); }
+.srch-load-more { width: 100%; padding: 14px; margin: 12px 0 24px; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.srch-load-more:active { transform: scale(.98); }
 </style>
 <style id="download-memory-css">
 /* ---- Download tab: songs downloaded before, and similar names (song-download.js, song-memory.js) ---- */
@@ -4302,32 +4347,80 @@ body.settings-open #srch-input { pointer-events: none; }
       <button type="button" id="pc-page-back" class="sp-icon-btn" aria-label="Back"><svg class="ico"><use href="#i-chev-left"/></svg></button>
       <div id="pc-page-icon" class="pc-icon pc-icon-small"></div>
       <h1 id="pc-page-title"></h1>
-      <button type="button" id="pc-page-check" class="sp-icon-btn" aria-label="Check for new videos" title="Check for new videos"><svg class="ico"><use href="#i-refresh"/></svg></button>
-    </div>
-    <label class="sd-switch pc-notify" for="pc-page-notify">
-      <span class="sd-switch-text">Notify me of new videos<small>Get a notification with a Download button when this channel uploads. Nothing downloads by itself.</small></span>
-      <input type="checkbox" id="pc-page-notify">
-    </label>
-    <label class="sd-switch pc-notify" for="pc-page-auto">
-      <span class="sd-switch-text">Download new videos automatically<small>New uploads are saved as mp3 by themselves. Off by default.</small></span>
-      <input type="checkbox" id="pc-page-auto">
-    </label>
-    <label class="sd-switch pc-notify" id="pc-page-wifi-row" for="pc-page-wifi">
-      <span class="sd-switch-text">Only on Wi-Fi<small>On mobile data, new videos wait for the next check on Wi-Fi.</small></span>
-      <input type="checkbox" id="pc-page-wifi">
-    </label>
-    <div class="pc-row">
-      <span class="sd-switch-text">Keep the latest episodes<small>Finished episodes older than these are deleted. An episode you have not finished is never deleted.</small></span>
-      <select id="pc-page-keep" aria-label="Keep the latest episodes">
-        <option value="0">All</option><option value="3">3</option><option value="5">5</option><option value="10">10</option><option value="20">20</option>
-      </select>
-    </div>
-    <div class="pc-storage">
-      <span id="pc-page-storage"></span>
-      <button type="button" id="pc-page-delall" class="pc-btn-ghost">Delete all downloads</button>
+      <button type="button" id="pc-page-more" class="sp-icon-btn" aria-label="Podcast options" title="Podcast options"><svg class="ico"><use href="#sp-more"/></svg></button>
     </div>
     <div id="pc-page-list" class="pc-eps"></div>
-    <button type="button" id="pc-page-remove" class="pc-remove">Remove channel</button>
+  </div>
+</div>
+
+<!-- Podcast channel options menu (bottom sheet) -->
+<div id="pc-menu-layer" class="sm-layer dyn-colours hidden" role="dialog" aria-modal="true" aria-label="Podcast options">
+  <div id="pc-menu-scrim" class="sm-scrim"></div>
+  <div id="pc-menu-body" class="sm-body">
+    <div class="sm-drag"><div class="sm-grip"></div></div>
+    <div class="sm-head">
+      <div id="pc-menu-icon" class="sm-cover"></div>
+      <div class="sm-head-text">
+        <div id="pc-menu-title" class="sm-title"></div>
+        <div class="sm-artist">Podcast options &middot; Hold option for details</div>
+      </div>
+    </div>
+    <div class="sm-list">
+      <button type="button" id="pc-page-check" class="sm-row pc-menu-opt" data-pc-opt="check">
+        <svg class="ico"><use href="#i-refresh"/></svg>
+        <span class="sm-row-label">Check for new videos</span>
+      </button>
+      <label class="sm-row sd-switch pc-menu-opt" data-pc-opt="notify" for="pc-page-notify">
+        <svg class="ico"><use href="#i-headphones"/></svg>
+        <span class="sm-row-label">Notify me of new videos</span>
+        <input type="checkbox" id="pc-page-notify">
+      </label>
+      <label class="sm-row sd-switch pc-menu-opt" data-pc-opt="auto" for="pc-page-auto">
+        <svg class="ico"><use href="#i-download"/></svg>
+        <span class="sm-row-label">Download new videos automatically</span>
+        <input type="checkbox" id="pc-page-auto">
+      </label>
+      <label class="sm-row sd-switch pc-menu-opt" id="pc-page-wifi-row" data-pc-opt="wifi" for="pc-page-wifi">
+        <svg class="ico"><use href="#i-link"/></svg>
+        <span class="sm-row-label">Only on Wi-Fi</span>
+        <input type="checkbox" id="pc-page-wifi">
+      </label>
+      <div class="sm-row pc-menu-opt pc-menu-select-row" data-pc-opt="keep">
+        <svg class="ico"><use href="#i-hourglass"/></svg>
+        <span class="sm-row-label">Keep latest episodes</span>
+        <select id="pc-page-keep" aria-label="Keep the latest episodes" class="pc-menu-select">
+          <option value="0">All</option>
+          <option value="3">3</option>
+          <option value="5">5</option>
+          <option value="10">10</option>
+          <option value="20">20</option>
+        </select>
+      </div>
+      <div id="pc-page-storage-row" class="sm-row pc-menu-opt pc-menu-storage-row" data-pc-opt="delall">
+        <svg class="ico"><use href="#i-trash"/></svg>
+        <div class="sm-row-label pc-storage-text">
+          <span>Delete all downloads</span>
+          <small id="pc-page-storage"></small>
+        </div>
+        <button type="button" id="pc-page-delall" class="pc-btn-ghost">Delete all</button>
+      </div>
+      <button type="button" id="pc-page-remove" class="sm-row danger pc-menu-opt" data-pc-opt="remove">
+        <svg class="ico"><use href="#i-trash"/></svg>
+        <span class="sm-row-label">Remove channel</span>
+      </button>
+    </div>
+    <button type="button" id="pc-menu-close" class="sm-close">Close</button>
+  </div>
+</div>
+
+<!-- Feature description dialog (shown on long-press) -->
+<div id="pc-help-layer" class="pc-dialog-layer hidden dyn-colours" role="dialog" aria-modal="true" aria-labelledby="pc-help-title">
+  <div class="pc-dialog-box">
+    <h3 id="pc-help-title"></h3>
+    <p id="pc-help-desc" class="pc-dialog-sub"></p>
+    <div class="pc-dialog-actions">
+      <button type="button" id="pc-help-ok" class="pc-btn-main">Got it</button>
+    </div>
   </div>
 </div>
 

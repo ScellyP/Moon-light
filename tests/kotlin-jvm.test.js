@@ -3,6 +3,7 @@
 //   - Id3Title.kt (renaming a song rewrites its title tag: tests/jvm/Id3TitleTest.kt)
 //   - SongNames.kt (the same name-cleaning rules as song-download.js: compared answer by answer)
 //   - PodcastFeed.kt (YouTube feed, channel link and page parsing for Podcasts: tests/jvm/PodcastFeedTest.kt)
+//   - YtMusicAuth.kt (YouTube Music cookie parsing & SAPISIDHASH auth headers: tests/jvm/YtMusicAuthTest.kt)
 // Needs `kotlinc` (on PATH, or in $KOTLINC) and a JDK; when they are missing the checks are skipped,
 // the way the old Python parity check was when python3 was missing.
 const assert = require('assert');
@@ -12,10 +13,18 @@ const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 const SD = require('../app/src/main/assets/song-download.js');
 
-const kotlinc = process.env.KOTLINC || 'kotlinc';
-const probe = spawnSync(kotlinc, ['-version'], { encoding: 'utf8' });
+const defaultKotlinc = process.platform === 'win32'
+  ? (fs.existsSync('C:\\Program Files\\JetBrains\\IntelliJ IDEA 2026.2.3\\plugins\\Kotlin\\kotlinc\\bin\\kotlinc.bat')
+      ? 'C:\\Program Files\\JetBrains\\IntelliJ IDEA 2026.2.3\\plugins\\Kotlin\\kotlinc\\bin\\kotlinc.bat'
+      : 'kotlinc.bat')
+  : 'kotlinc';
+const kotlinc = process.env.KOTLINC || defaultKotlinc;
+
+const probe = process.platform === 'win32' && kotlinc.endsWith('.bat')
+  ? spawnSync('cmd.exe', ['/c', kotlinc, '-version'], { encoding: 'utf8' })
+  : spawnSync(kotlinc, ['-version'], { encoding: 'utf8' });
 const java = spawnSync('java', ['-version'], { encoding: 'utf8' });
-if (probe.error || java.error) {
+if (probe.error || probe.status !== 0 || java.error) {
   console.log('(kotlinc or java not available: Kotlin JVM checks skipped)');
   process.exit(0);
 }
@@ -25,9 +34,19 @@ const src = (f) => path.join(root, 'app/src/main/java/com/scell/moonlight', f);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kt-jvm-'));
 const jar = path.join(tmp, 'checks.jar');
 
-execFileSync(kotlinc, [src('Id3Title.kt'), src('SongNames.kt'), src('PodcastFeed.kt'),
-  path.join(__dirname, 'jvm/Id3TitleTest.kt'), path.join(__dirname, 'jvm/PodcastFeedTest.kt'), path.join(__dirname, 'jvm/SongNamesDump.kt'),
-  '-include-runtime', '-d', jar], { stdio: ['ignore', 'ignore', 'ignore'] });
+const kotlincArgs = [
+  src('Id3Title.kt'), src('SongNames.kt'), src('PodcastFeed.kt'), src('YtMusicAuth.kt'), src('YtMusicBrowse.kt'),
+  path.join(__dirname, 'jvm/Id3TitleTest.kt'), path.join(__dirname, 'jvm/PodcastFeedTest.kt'),
+  path.join(__dirname, 'jvm/SongNamesDump.kt'), path.join(__dirname, 'jvm/YtMusicAuthTest.kt'),
+  path.join(__dirname, 'jvm/YtMusicBrowseTest.kt'),
+  '-include-runtime', '-d', jar
+];
+
+if (process.platform === 'win32' && kotlinc.endsWith('.bat')) {
+  execFileSync('cmd.exe', ['/c', kotlinc, ...kotlincArgs], { stdio: ['ignore', 'ignore', 'ignore'] });
+} else {
+  execFileSync(kotlinc, kotlincArgs, { stdio: ['ignore', 'ignore', 'ignore'] });
+}
 
 const run = (mainClass, args) => execFileSync('java', ['-Dfile.encoding=UTF-8', '-cp', jar, mainClass, ...args], { encoding: 'utf8' });
 
@@ -60,5 +79,15 @@ console.log('ok - SongNames.kt gives the same answer as song-download.js for ' +
 const podOut = run('com.scell.moonlight.PodcastFeedTestKt', []);
 process.stdout.write(podOut);
 assert.ok(/all checks passed/.test(podOut), 'PodcastFeedTest failed');
+
+// 4. YtMusicAuth.kt: cookie parsing, header building, SAPISIDHASH calculation
+const authOut = run('com.scell.moonlight.YtMusicAuthTestKt', []);
+process.stdout.write(authOut);
+assert.ok(/all checks passed/.test(authOut), 'YtMusicAuthTest failed');
+
+// 5. YtMusicBrowse.kt: artist search, sections, tracks, and continuation parsing
+const browseOut = run('com.scell.moonlight.YtMusicBrowseTestKt', []);
+process.stdout.write(browseOut);
+assert.ok(/all checks passed/.test(browseOut), 'YtMusicBrowseTest failed');
 
 fs.rmSync(tmp, { recursive: true, force: true });

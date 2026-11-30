@@ -315,6 +315,114 @@ class SongDownloader private constructor(
         return true
     }
 
+    private val bulkCancelled = Collections.synchronizedSet(HashSet<String>())
+
+    /** Cancels an active bulk download job. */
+    fun cancelBulkDownload(jobId: String): Boolean {
+        bulkCancelled.add(jobId)
+        return true
+    }
+
+    /**
+     * Starts bulk download of tracks from a JSON array: [{"title":"...","artist":"...","videoId":"..."}, ...]
+     * Saves files into `Moonlight/Songs/<folder>/`, checking for duplicates and updating notifications & onPage progress.
+     */
+    fun startBulkDownload(tracksJson: String, folder: String, jobId: String): Boolean {
+        pool.execute { runBulkDownload(jobId, tracksJson, folder) }
+        return true
+    }
+
+    private fun runBulkDownload(jobId: String, tracksJson: String, folder: String) {
+        val jsonArray = try {
+            org.json.JSONArray(tracksJson)
+        } catch (_: Exception) {
+            onPage("onYtmBulkProgress", org.json.JSONObject.quote(jobId) + ", {\"status\":\"error\",\"message\":\"Invalid tracks JSON\"}")
+            return
+        }
+        val count = jsonArray.length()
+        if (count == 0) {
+            onPage("onYtmBulkProgress", org.json.JSONObject.quote(jobId) + ", {\"status\":\"done\",\"completed\":0,\"total\":0,\"skipped\":0,\"failed\":0}")
+            return
+        }
+
+        val cleanFolder = SongNames.cleanFolderName(folder).ifEmpty { "Songs" }
+        val targetDir = File("/storage/emulated/0/Moonlight/Songs", if (cleanFolder == "Songs") "" else cleanFolder)
+        try { targetDir.mkdirs() } catch (_: Exception) {}
+
+        var completed = 0
+        var failed = 0
+        var skipped = 0
+
+        updatePlaylistProgress(cleanFolder, 0, count)
+
+        for (i in 0 until count) {
+            if (bulkCancelled.contains(jobId)) {
+                onPage("onYtmBulkProgress", org.json.JSONObject.quote(jobId) + ", {\"status\":\"cancelled\",\"completed\":$completed,\"total\":$count,\"skipped\":$skipped,\"failed\":$failed}")
+                updatePlaylistProgress(cleanFolder, count, count)
+                bulkCancelled.remove(jobId)
+                return
+            }
+
+            val item = jsonArray.optJSONObject(i) ?: continue
+            val title = item.optString("title", "Unknown")
+            val artist = item.optString("artist", "Unknown")
+            val videoId = item.optString("videoId", "")
+            if (videoId.isEmpty()) {
+                failed++
+                continue
+            }
+
+            val songName = if (artist.isNotEmpty() && artist != "Unknown") "$artist - $title" else title
+            val cleanSong = SongNames.cleanSongName(songName)
+
+            val existingFile = File(targetDir, "$cleanSong.mp3")
+            val mainExistingFile = File("/storage/emulated/0/Moonlight/Songs", "$cleanSong.mp3")
+            if (existingFile.exists() || mainExistingFile.exists()) {
+                skipped++
+                val prog = """{"status":"downloading","currentTrack":${org.json.JSONObject.quote(cleanSong)},"completed":$completed,"total":$count,"skipped":$skipped,"failed":$failed,"index":$i}"""
+                onPage("onYtmBulkProgress", org.json.JSONObject.quote(jobId) + ", $prog")
+                updatePlaylistProgress(cleanFolder, completed + skipped, count)
+                continue
+            }
+
+            val url = "https://www.youtube.com/watch?v=$videoId"
+            val itemJobId = "bulk_${jobId}_$i"
+
+            val prog = """{"status":"downloading","currentTrack":${org.json.JSONObject.quote(cleanSong)},"completed":$completed,"total":$count,"skipped":$skipped,"failed":$failed,"index":$i}"""
+            onPage("onYtmBulkProgress", org.json.JSONObject.quote(jobId) + ", $prog")
+            updatePlaylistProgress(cleanFolder, completed + skipped, count)
+
+            val runDir = File(STAGING_DIR, itemJobId)
+            val tmpDir = File(appContext.cacheDir, "ytdlp_$itemJobId")
+            runDir.mkdirs()
+            tmpDir.mkdirs()
+
+            val err = download(itemJobId, url, runDir, tmpDir)
+            if (err == null) {
+                val downloaded = runDir.listFiles()?.firstOrNull { it.isFile && it.extension.lowercase() == "mp3" }
+                if (downloaded != null) {
+                    val destFile = File(targetDir, "$cleanSong.mp3")
+                    if (downloaded.renameTo(destFile) || try { downloaded.copyTo(destFile, true); downloaded.delete(); true } catch (_: Exception) { false }) {
+                        completed++
+                    } else {
+                        failed++
+                    }
+                } else {
+                    failed++
+                }
+            } else {
+                failed++
+            }
+
+            try { runDir.deleteRecursively() } catch (_: Exception) {}
+            try { tmpDir.deleteRecursively() } catch (_: Exception) {}
+        }
+
+        updatePlaylistProgress(cleanFolder, count, count)
+        val finalProg = """{"status":"done","completed":$completed,"total":$count,"skipped":$skipped,"failed":$failed}"""
+        onPage("onYtmBulkProgress", org.json.JSONObject.quote(jobId) + ", $finalProg")
+    }
+
     private fun runPlacePodcast(jobId: String, path: String, destDir: String, idTag: String) {
         if (!isStagedPath(path)) return report(jobId, "failed", "That episode is no longer there. Download it again.")
         try {

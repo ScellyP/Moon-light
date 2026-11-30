@@ -267,6 +267,123 @@ check('the song being played is marked', () => {
   assert.ok(p.byClass('srch-row').find((r) => r.getAttribute('data-id') === '/a/2.mp3').classList.contains('playing'));
 });
 
+check('typing @ with empty query renders YTM search guidance and suggestion chips', () => {
+  const p = makePage();
+  p.type('@');
+  assert.strictEqual(p.body.attrs['data-state'], 'ytm-empty');
+  assert.ok(/Search YouTube Music/.test(p.body.textContent));
+  const chips = p.byClass('srch-chip-btn');
+  assert.ok(chips.length >= 4);
+  assert.strictEqual(chips[0].textContent, '@Taylor Swift');
+});
+
+check('typing @Queen calls AndroidBridge.ytmSearch and renders DidYouMean, artists and songs', () => {
+  const p = makePage();
+  let searchedQuery = null;
+  let searchedJob = null;
+  p.sandbox.AndroidBridge = {
+    ytmSearch: (q, jobId) => {
+      searchedQuery = q;
+      searchedJob = jobId;
+    }
+  };
+  p.type('@Queen');
+  assert.strictEqual(searchedQuery, 'Queen');
+  assert.ok(searchedJob);
+
+  // Deliver search results
+  p.sandbox.onYtmSearch(searchedJob, 'OK', JSON.stringify({
+    didYouMean: 'Queen Band',
+    artists: [{ name: 'Queen', id: 'UCEPMVbUzImPl4p8k4LkGevA', avatarUrl: 'https://example.com/queen.jpg' }],
+    tracks: [{ title: 'Bohemian Rhapsody', artist: 'Queen', album: 'A Night at the Opera', duration: '5:55', videoId: 'BSTsnWoslP4', coverUrl: 'https://example.com/cover.jpg' }]
+  }));
+
+  assert.strictEqual(p.body.attrs['data-state'], 'ytm-results');
+  assert.ok(/Did you mean/.test(p.body.textContent));
+  assert.ok(/@Queen Band/.test(p.body.textContent));
+
+  const rows = p.byClass('srch-row');
+  assert.strictEqual(rows.length, 2); // 1 artist, 1 song
+  assert.ok(/Queen/.test(rows[0].textContent));
+  assert.ok(/Bohemian Rhapsody/.test(rows[1].textContent));
+});
+
+check('tapping an artist opens discography, loads sections and tracks, and allows bulk download', () => {
+  const p = makePage();
+  let artistJob = null;
+  let tracksJob = null;
+  let bulkDownloadedJson = null;
+  let bulkFolder = null;
+
+  p.sandbox.AndroidBridge = {
+    ytmSearch: (q, jobId) => {
+      p.sandbox.onYtmSearch(jobId, 'OK', JSON.stringify({
+        artists: [{ name: 'Queen', id: 'UCEPMVbUzImPl4p8k4LkGevA', avatarUrl: '' }],
+        tracks: []
+      }));
+    },
+    ytmArtistSections: (artistId, jobId) => {
+      artistJob = jobId;
+    },
+    ytmSectionTracks: (secId, cont, jobId) => {
+      tracksJob = jobId;
+    },
+    ytmBulkDownload: (json, folder, jobId) => {
+      bulkDownloadedJson = json;
+      bulkFolder = folder;
+      return true;
+    }
+  };
+
+  p.type('@Queen');
+  const artistRow = p.byClass('srch-row')[0];
+  p.click(artistRow);
+
+  assert.strictEqual(p.body.attrs['data-state'], 'ytm-artist');
+  assert.ok(artistJob);
+
+  // Deliver sections
+  p.sandbox.onYtmArtistSections(artistJob, 'OK', JSON.stringify([
+    { title: 'Songs', id: 'VL_Queen_Songs', type: 'songs' },
+    { title: 'Albums', id: 'VL_Queen_Albums', type: 'albums' }
+  ]));
+
+  assert.ok(tracksJob);
+
+  // Deliver section tracks
+  p.sandbox.onYtmSectionTracks(tracksJob, 'OK', JSON.stringify({
+    tracks: [
+      { title: 'Bohemian Rhapsody', artist: 'Queen', album: 'Opera', duration: '5:55', videoId: 'v1', coverUrl: '' },
+      { title: 'Radio Ga Ga', artist: 'Queen', album: 'Works', duration: '5:48', videoId: 'v2', coverUrl: '' }
+    ],
+    continuation: 'ctoken123'
+  }));
+
+  const trackRows = p.byClass('srch-row');
+  assert.strictEqual(trackRows.length, 2);
+
+  // Test Select all
+  const selectAllBtn = p.byClass('srch-select-all')[0];
+  p.click(selectAllBtn);
+  assert.strictEqual(selectAllBtn.textContent, 'Deselect all');
+
+  // Test Download action
+  const dlBtn = p.byClass('srch-dl-action')[0];
+  assert.strictEqual(dlBtn.textContent, 'Download (2)');
+  p.click(dlBtn);
+
+  assert.ok(bulkDownloadedJson);
+  assert.strictEqual(bulkFolder, 'Queen');
+  const downloadedTracks = JSON.parse(bulkDownloadedJson);
+  assert.strictEqual(downloadedTracks.length, 2);
+  assert.strictEqual(downloadedTracks[0].title, 'Bohemian Rhapsody');
+
+  // Test Back button leaves artist page
+  const left = p.sandbox.SongSearch.back();
+  assert.strictEqual(left, true);
+  assert.strictEqual(p.body.attrs['data-state'], 'ytm-results');
+});
+
 /* ---------------------------------------------------------------- the page structure */
 const body = HTML.slice(HTML.indexOf('<body'));
 
