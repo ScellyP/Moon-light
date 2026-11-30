@@ -153,8 +153,14 @@ class SongDownloader private constructor(
 
     private fun getLibrary(): SongLibrary = libraryProvider?.invoke() ?: fallbackLibrary
 
+    // The WebView may only be touched on the main thread (anything else throws and closes the app), and
+    // bulk downloads report from a worker thread.
     private fun onPage(fn: String, args: String) {
-        pageCallback?.invoke(fn, args)
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            pageCallback?.invoke(fn, args)
+        } else {
+            main.post { pageCallback?.invoke(fn, args) }
+        }
     }
 
     fun attach(

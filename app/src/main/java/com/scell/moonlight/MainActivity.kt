@@ -615,6 +615,9 @@ class MainActivity : ComponentActivity() {
         // originating from a fresh tap — the *first* play always does come
         // from a genuine tap on the play button.
         webView.settings.mediaPlaybackRequiresUserGesture = false
+        // Artist pictures and song covers in online search (index.html's img-src lists the same hosts).
+        fun isCoverHost(host: String?): Boolean =
+            host != null && listOf(".googleusercontent.com", ".ggpht.com", ".ytimg.com").any { host.endsWith(it) }
         webView.webViewClient = object : WebViewClient() {
             // The only page this WebView may show is the app itself. A link
             // the user taps that points at http/https goes to the external
@@ -631,10 +634,12 @@ class MainActivity : ComponentActivity() {
             }
 
             // Everything the page requests is answered here: its own assets
-            // through the asset loader, music through serveAudio(), and every
-            // other host or path is refused (no network from the page).
+            // through the asset loader, music through serveAudio(). The only network
+            // requests allowed are https pictures from YouTube's image hosts (online
+            // search); every other host or path is refused.
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val target = request.url
+                if (target.scheme == "https" && request.method == "GET" && isCoverHost(target.host)) return null
                 if (target.scheme != "https" || target.host != appHost) return plainResponse(403)
                 if (request.method != "GET") return plainResponse(405)
                 val path = target.path ?: return plainResponse(404)

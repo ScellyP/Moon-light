@@ -2,6 +2,7 @@
 // Lines starting with // are ignored. The version heading is added automatically — no need to write it here.
 
 ## Highlights
+- **Fixes** — online search pictures now load, downloading from online search no longer closes the app, and the Podcast channels switch is remembered
 - **YouTube Music Online Search (`@xxx`)** — Type `@` followed by any artist or song name (e.g. `@Queen` or `@Shape of You`) directly in the Search bar to browse online music straight from YouTube Music.
 - **Smart Spelling Corrections** — Automatic phonetic typo tolerance and instant "Did you mean" suggestion pills keep you finding songs even with typos.
 - **Artist Discographies & Bulk Download** — Tap any artist from search to explore their categorized songs, albums, and singles. Pick specific songs or tap Select All to download entire tracklists with live progress.
