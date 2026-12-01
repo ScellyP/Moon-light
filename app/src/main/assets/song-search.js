@@ -1117,7 +1117,7 @@
   function downloadSingleTrack(tr) {
     const bridge = root.AndroidBridge || (root.window && root.window.AndroidBridge);
     const folder = tr.artist && tr.artist !== 'Unknown' ? tr.artist : 'Songs';
-    showToast('Starting download for “' + tr.title + '”…');
+    showToast('Downloading “' + tr.title + '” (see the Download tab)');
     if (bridge && bridge.ytmBulkDownload) {
       const jobId = 'dl_' + Date.now();
       bridge.ytmBulkDownload(JSON.stringify([tr]), folder, jobId);
@@ -1290,7 +1290,7 @@
         : browse.tracks;
       if (!targets.length) return;
       const folder = artist.name || 'Songs';
-      showToast('Starting bulk download (' + targets.length + ' songs) to ' + folder + '…');
+      showToast('Downloading ' + targets.length + ' songs to ' + folder + ' (see the Download tab)');
       const bridge = root.AndroidBridge || (root.window && root.window.AndroidBridge);
       if (bridge && bridge.ytmBulkDownload) {
         const jobId = 'bulk_' + Date.now();
@@ -1392,10 +1392,12 @@
         const text = 'Downloading (' + (prog.completed + prog.skipped) + ' / ' + prog.total + '): ' + (prog.currentTrack || '');
         showToast(text);
       } else if (prog.status === 'done') {
-        showToast('Download complete: ' + prog.completed + ' downloaded, ' + prog.skipped + ' skipped.');
+        showToast('Download complete: ' + prog.completed + ' downloaded, ' + prog.skipped + ' skipped, ' + prog.failed + ' failed.');
       } else if (prog.status === 'cancelled') {
         showToast('Bulk download cancelled.');
       }
+      // New files: rescan so they show up in the library straight away.
+      if ((prog.status === 'done' || prog.status === 'cancelled') && prog.completed > 0 && root.NovelAudio && root.NovelAudio.rescan) root.NovelAudio.rescan();
     } catch (_) {}
   };
 

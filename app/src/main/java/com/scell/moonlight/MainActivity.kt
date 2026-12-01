@@ -1489,6 +1489,12 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun ytmBulkState(): String = songDownloader.bulkStateJson()
+
+        @JavascriptInterface
+        fun ytmClearBulk() { songDownloader.clearFinishedBulk() }
+
+        @JavascriptInterface
         fun ytmBulkDownload(tracksJson: String, folder: String, jobId: String): Boolean {
             return songDownloader.startBulkDownload(tracksJson, folder, jobId)
         }
