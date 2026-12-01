@@ -78,9 +78,26 @@ object YtMusicBrowse {
     /** Unified search for both artists and songs matching [query], including spelling correction. */
     fun search(query: String, auth: YtMusicAuth.Result.Success? = null): SearchResult {
         val payload = """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.20240101.01.00","hl":"en","gl":"US"}},"query":${jsonQuote(query)}}"""
-        val response = postJson(SEARCH_URL, payload, auth?.headers)
-        return parseGeneralSearch(response)
+        // The general search only highlights a few matches (often one artist), so the artists-only and songs-only
+        // searches run alongside it and fill in the rest. If one of those two fails, the others still show.
+        var artists = emptyList<Artist>()
+        var songs = emptyList<Track>()
+        val extra = listOf(
+            Thread { artists = try { searchArtist(query, auth) } catch (_: Exception) { emptyList() } },
+            Thread { songs = try { searchSongs(query, auth) } catch (_: Exception) { emptyList() } },
+        )
+        extra.forEach { it.start() }
+        val general = parseGeneralSearch(postJson(SEARCH_URL, payload, auth?.headers))
+        extra.forEach { it.join() }
+        return mergeResults(general, artists, songs)
     }
+
+    /** [general]'s matches first (it holds the top result), then everything else from the two filtered searches. */
+    fun mergeResults(general: SearchResult, artists: List<Artist>, songs: List<Track>): SearchResult =
+        general.copy(
+            artists = (general.artists + artists).distinctBy { it.id },
+            tracks = (general.tracks + songs).distinctBy { it.videoId },
+        )
 
     /** Retrieves the sections (Songs, Albums, Singles, etc.) for [artistId]. */
     fun artistSections(artistId: String, auth: YtMusicAuth.Result.Success? = null): List<Section> {
