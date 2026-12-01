@@ -13,6 +13,191 @@
   var shape = '';
   var views = [];     // per batch: the parts of its page that change
 
+  /* ---- Sorting: double tap a batch's name, then drag its songs (by their picture) onto a playlist ------- */
+
+  var UNSORTED = 'name:Unsorted';
+  var sorter = null;       // the playlist carousel while it is open
+  var drag = null;         // { name, ghost, over, id }
+  var pending = [];        // drops waiting for the library to know the new file: { name, key, title, tries }
+
+  function toast(text) {
+    var ui = root.SongMenu;
+    if (ui && ui.toast) { ui.toast(text); return; }
+    var n = node('div', 'dlq-toast', text);
+    document.body.appendChild(n);
+    root.setTimeout(function () { n.remove(); }, 2200);
+  }
+
+  function trackFor(name) {
+    var audio = root.NovelAudio;
+    var tracks = (audio && audio._state && audio._state.tracks) || [];
+    var file = name + '.mp3';
+    return tracks.filter(function (t) { var p = String(t.path || ''); return p === file || p.slice(-file.length - 1) === '/' + file; })[0];
+  }
+
+  // Into the chosen playlist and out of Unsorted. False while the library does not list the file yet.
+  function place(job) {
+    var track = trackFor(job.name);
+    if (!track) return false;
+    var audio = root.NovelAudio;
+    if (!audio.addSongToPlaylist(job.key, track.id)) { toast('Could not add to ' + job.title); return true; }
+    if (job.key !== UNSORTED) audio.removeSongFromPlaylist(UNSORTED, track.id);
+    toast('Moved to ' + job.title);
+    return true;
+  }
+
+  function assign(name, key, title) {
+    var job = { name: name, key: key, title: title, tries: 30 };
+    if (place(job)) return;
+    pending.push(job);
+    toast('Will move to ' + title + ' in a moment');
+    if (root.NovelAudio && root.NovelAudio.rescan) root.NovelAudio.rescan();
+  }
+
+  function retryPending() {
+    pending = pending.filter(function (job) {
+      if (place(job)) return false;
+      if (--job.tries > 0) return true;
+      toast('Could not move “' + job.name + '”');
+      return false;
+    });
+  }
+
+  function closeSorter() {
+    endDrag();
+    if (!sorter) return;
+    sorter.remove();
+    sorter = null;
+    box.classList.remove('dlq-sorting');
+  }
+
+  function openSorter() {
+    closeSorter();
+    var audio = root.NovelAudio;
+    if (!audio || !audio.getPlaylistTargets) return;
+    var targets = audio.getPlaylistTargets().filter(function (t) { return t.key !== UNSORTED; });
+    sorter = node('div', 'dlq-sorter');
+    var head = node('div', 'dlq-sorter-head');
+    head.appendChild(node('span', '', targets.length ? 'Swipe for playlists, then drag a song by its picture onto one' : 'No playlists yet. Create one first.'));
+    var done = node('button', 'dlq-sorter-done', 'Done');
+    done.type = 'button';
+    done.addEventListener('click', closeSorter);
+    head.appendChild(done);
+    sorter.appendChild(head);
+    var strip = node('div', 'dlq-strip');
+    targets.forEach(function (t) {
+      var card = node('div', 'dlq-card');
+      card.setAttribute('data-key', t.key);
+      card.setAttribute('data-title', t.name);
+      var cover = root.SpotifyUI && root.SpotifyUI.getCover ? root.SpotifyUI.getCover(t.name) : '';
+      var art = node('div', 'dlq-card-art');
+      if (cover) art.style.backgroundImage = 'url("' + cover + '")';
+      else art.appendChild(icon('i-moon-music'));
+      card.appendChild(art);
+      card.appendChild(node('span', 'dlq-card-name', t.name));
+      card.addEventListener('click', function () { show(targets.indexOf(t)); });   // a side card: bring it to the middle
+      strip.appendChild(card);
+    });
+    sorter.appendChild(strip);
+    // Dots like a slideshow; a plain "3 / 20" once there are too many to fit.
+    var dots = node('div', 'dlq-dots');
+    sorter.appendChild(dots);
+    strip.addEventListener('scroll', function () { mark(Math.round(strip.scrollLeft / STEP)); }, { passive: true });
+    document.body.appendChild(sorter);
+    box.classList.add('dlq-sorting');
+    mark(0);
+  }
+
+  var STEP = 168;          // card width + gap (index.html .dlq-card / .dlq-strip)
+  var current = 0;
+
+  // The middle card faces front, the ones beside it are turned away.
+  function mark(index) {
+    if (!sorter) return;
+    var cards = sorter.querySelectorAll('.dlq-card');
+    if (!cards.length) return;
+    current = Math.max(0, Math.min(cards.length - 1, index));
+    Array.prototype.forEach.call(cards, function (card, i) {
+      card.setAttribute('data-side', i < current ? 'left' : i > current ? 'right' : 'middle');
+    });
+    var dots = sorter.querySelector('.dlq-dots');
+    if (cards.length > 12) { dots.textContent = (current + 1) + ' / ' + cards.length; return; }
+    while (dots.children.length < cards.length) dots.appendChild(node('i'));
+    Array.prototype.forEach.call(dots.children, function (dot, i) { dot.className = i === current ? 'on' : ''; });
+  }
+
+  function show(index) {
+    mark(index);
+    sorter.querySelector('.dlq-strip').scrollLeft = current * STEP;
+  }
+
+  function moveDrag(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    e.preventDefault();
+    drag.ghost.style.left = e.clientX + 'px';
+    drag.ghost.style.top = e.clientY + 'px';
+    var hit = document.elementFromPoint(e.clientX, e.clientY);
+    var card = hit && hit.closest ? hit.closest('.dlq-card') : null;
+    if (drag.over && drag.over !== card) drag.over.classList.remove('over');
+    if (card) card.classList.add('over');
+    drag.over = card;
+    drag.x = e.clientX;
+  }
+
+  // A dragged song held near the left or right edge turns the carousel one playlist at a time.
+  function edgeStep() {
+    if (!drag || !sorter || drag.x === undefined) return;
+    if (drag.x < 56) show(current - 1);
+    else if (drag.x > root.innerWidth - 56) show(current + 1);
+  }
+
+  function endDrag() {
+    if (!drag) return;
+    drag.ghost.remove();
+    root.clearInterval(drag.timer);
+    if (drag.over) drag.over.classList.remove('over');
+    drag = null;
+    root.removeEventListener('pointermove', moveDrag);
+    root.removeEventListener('pointerup', drop);
+    root.removeEventListener('pointercancel', endDrag);
+  }
+
+  function drop(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    moveDrag(e);
+    var name = drag.name, card = drag.over;
+    endDrag();
+    if (card) assign(name, card.getAttribute('data-key'), card.getAttribute('data-title'));
+  }
+
+  function makeDraggable(handle, row, name) {
+    // The tab swipe must not start on the handle while sorting.
+    handle.addEventListener('touchstart', function (e) { if (sorter) e.stopPropagation(); }, { passive: true });
+    handle.addEventListener('pointerdown', function (e) {
+      var state = row.getAttribute('data-state');
+      if (!sorter || (state !== 'done' && state !== 'skipped')) return;
+      e.preventDefault();
+      endDrag();
+      var ghost = node('div', 'dlq-ghost', name);
+      ghost.style.left = e.clientX + 'px';
+      ghost.style.top = e.clientY + 'px';
+      document.body.appendChild(ghost);
+      drag = { name: name, ghost: ghost, over: null, id: e.pointerId };
+      drag.timer = root.setInterval(edgeStep, 650);
+      root.addEventListener('pointermove', moveDrag, { passive: false });
+      root.addEventListener('pointerup', drop);
+      root.addEventListener('pointercancel', endDrag);
+    });
+  }
+
+  function onDoubleTap(element, action) {
+    var lastTap = 0;
+    element.addEventListener('click', function () {
+      var now = Date.now();
+      if (now - lastTap < 400) { lastTap = 0; action(); } else lastTap = now;
+    });
+  }
+
   function node(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -48,7 +233,10 @@
       page.appendChild(coverArea);
 
       var meta = node('div', 'dl-sp-meta');
-      meta.appendChild(node('h2', 'dl-sp-title', batch.folder));
+      var heading = node('h2', 'dl-sp-title', batch.folder);
+      onDoubleTap(heading, openSorter);
+      meta.appendChild(heading);
+      meta.appendChild(node('div', 'dlq-hint', 'Double tap the name to sort into playlists'));
       var subtitle = node('div', 'dl-sp-subtitle');
       meta.appendChild(subtitle);
       page.appendChild(meta);
@@ -72,7 +260,9 @@
       var list = node('div', 'dl-sp-song-list');
       var rows = batch.items.map(function (item) {
         var row = node('div', 'dl-sp-song-row');
-        row.appendChild(artwork('dl-sp-thumb', item.cover));
+        var thumb = artwork('dl-sp-thumb', item.cover);
+        makeDraggable(thumb, row, item.name);
+        row.appendChild(thumb);
         var text = node('div', 'dl-sp-song-text');
         text.appendChild(node('div', 'dl-sp-song-name', item.name));
         var detail = node('div');
@@ -81,7 +271,7 @@
         var status = node('span', 'dl-sp-status');
         row.appendChild(status);
         list.appendChild(row);
-        return { detail: detail, status: status, state: '' };
+        return { row: row, detail: detail, status: status, state: '' };
       });
       page.appendChild(list);
       box.appendChild(page);
@@ -93,6 +283,7 @@
   function setRow(view, state) {
     if (view.state === state) return;
     view.state = state;
+    view.row.setAttribute('data-state', state);
     view.detail.replaceChildren();
     view.status.replaceChildren();
     view.status.className = 'dl-sp-status';
@@ -158,6 +349,7 @@
       });
     });
     box.hidden = !batches.length;
+    if (!batches.length) closeSorter();
   }
 
   function refresh() {
@@ -170,5 +362,14 @@
   }
 
   refresh();
-  setInterval(function () { if (!document.hidden) refresh(); }, 1000);
+  setInterval(function () {
+    if (document.hidden) return;
+    refresh();
+    retryPending();
+    // Another tab was opened: the carousel belongs to the Download tab only.
+    if (sorter) {
+      var area = box.getBoundingClientRect();
+      if (!area.width || area.right <= 1 || area.left >= root.innerWidth - 1) closeSorter();
+    }
+  }, 1000);
 })(window);
