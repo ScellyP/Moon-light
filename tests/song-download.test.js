@@ -668,6 +668,15 @@ check('playlist notification includes skipped songs and stops queue on Stopped',
   assert.strictEqual(callOrder[0], 'cancelSongDownload', 'cancelSongDownload runs before notifyPlaylistProgress');
   assert.ok(callOrder.includes('notify:CancelTest:0/0'), 'cancel notifies (0, 0) instead of (1, 1)');
   assert.ok(!callOrder.some((c) => c.endsWith(':1/1')), 'cancel never sends 1/1 completion signal');
+
+  // Test tapping #dl-cancel-btn when finished DownloadQueue items exist clears them without closing the tab
+  let queueCleared = 0;
+  let switchedTo = '';
+  win2.DownloadQueue = { clearFinished: () => { queueCleared++; return true; } };
+  win2.SpotifyUI = { setView: (v) => { switchedTo = v; } };
+  click(cancelBtn);
+  assert.strictEqual(queueCleared, 1, '#dl-cancel-btn clears finished DownloadQueue items');
+  assert.strictEqual(switchedTo, '', 'stays on download tab after clearing queue');
 });
 
 check('dynamic notification accent colours across Kotlin, XML layouts, and spotify-ui.js', () => {

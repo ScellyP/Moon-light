@@ -175,6 +175,35 @@ window.NovelAudio = (function () {
      Owns discovery and metadata. Nothing here touches playback.
   ======================================================================= */
 
+  /* Podcast episodes (podcasts.js): downloaded into their own folder, Moonlight/Podcasts, which the music scan never
+     reads. They are kept here, apart from state.tracks, so they stay out of All songs, Search, playlists, counts
+     and Recently played, but they can still be played: getTrack() finds them, and the virtual playlist
+     '@podcast:<channel id>' is the queue (the channel's downloaded episodes, in the order the page gave). */
+  const PodcastTracks = {
+    byId: new Map(),
+    byChannel: new Map(),
+    speeds: new Map(),            // channel id -> playback speed (0.5 to 3), remembered per channel
+    set(list) {
+      this.byId = new Map();
+      this.byChannel = new Map();
+      (Array.isArray(list) ? list : []).forEach((e) => {
+        if (!e || typeof e.path !== 'string' || !e.path || typeof e.channelId !== 'string') return;
+        const track = { id: e.path, path: e.path, title: String(e.title || ''), artist: String(e.artist || ''), album: 'Podcasts',
+          playlist: '', durationSec: Number(e.durationSec) > 0 ? Number(e.durationSec) : 0, podcast: true, podcastChannel: e.channelId,
+          resumeSec: Number(e.resumeSec) > 0 ? Number(e.resumeSec) : 0 };
+        if (Number(e.speed) >= 0.5 && Number(e.speed) <= 3) this.speeds.set(e.channelId, Number(e.speed));
+        this.byId.set(track.id, track);
+        if (!this.byChannel.has(e.channelId)) this.byChannel.set(e.channelId, []);
+        this.byChannel.get(e.channelId).push(track.id);
+      });
+    },
+    speedFor(channelId) { return this.speeds.get(channelId) || 1; },
+    idsFor(channelId) {
+      const ids = this.byChannel.get(channelId);
+      return ids ? ids.slice() : null;
+    },
+  };
+
   const MediaLibrary = {
     /* Scan the audio folder via the native bridge.
      *
@@ -389,7 +418,7 @@ window.NovelAudio = (function () {
         for (const t of state.tracks) map.set(t.id, t);
         this._index = map; this._indexFor = state.tracks; this._indexLen = state.tracks.length;
       }
-      return this._index.get(id) || null;
+      return this._index.get(id) || PodcastTracks.byId.get(id) || null;
     },
 
     /* Distinct playlist names among the current library, sorted for a
@@ -1543,6 +1572,11 @@ window.NovelAudio = (function () {
       AudioUI.updateProgressOnly();
     },
 
+    /* Playback speed (podcasts; songs always play at 1). */
+    setSpeed(rate) {
+      [this._el, this._el2].forEach((el) => { if (el) el.playbackRate = rate; });
+    },
+
     setVolume(v) {
       state.volume = Math.max(0, Math.min(1, v));
       applySystemVolume(state.volume);
@@ -1769,6 +1803,8 @@ window.NovelAudio = (function () {
         // The song remembered from the last launch carries on from where it was; any other song starts at 0.
         if (state.resumeSeek && state.resumeSeek.id === id && this._pendingSeek === null) this._pendingSeek = state.resumeSeek.sec;
         state.resumeSeek = null;
+        // A podcast episode carries on from where it was left (podcasts.js saves the position while it plays).
+        if (this._pendingSeek === null && track.podcast && track.resumeSec > 3) this._pendingSeek = track.resumeSec;
         this._lastLoadAt = Date.now();
         bridge.nativeAudioLoad(track.path, track.title || '', track.artist || '', track.album || '');
         this._loadedTrackId = id;
@@ -1816,6 +1852,11 @@ window.NovelAudio = (function () {
       bridge.nativeAudioSeek(clamped);
       state.positionSec = clamped;
       AudioUI.updateProgressOnly();
+    },
+
+    setSpeed(rate) {
+      const bridge = this._bridge();
+      if (bridge && bridge.nativeAudioSetSpeed) bridge.nativeAudioSetSpeed(rate);
     },
 
     setVolume(v) {
@@ -2074,6 +2115,10 @@ window.NovelAudio = (function () {
         if (!mod || typeof mod[name] !== 'function') continue;
         try { mod[name](payload); } catch (e) { console.error('[audio feature ' + id + '] ' + name + ' failed', e); }
       }
+      // A podcast episode that played to its end: the Podcasts page asks whether to delete it.
+      if (name === 'trackEnd' && payload && payload.podcast && typeof window.onPodcastEpisodeEnded === 'function') {
+        try { window.onPodcastEpisodeEnded(payload.path); } catch (e) { console.error('podcast end handler failed', e); }
+      }
     },
 
     // Product of every module's outputGain(); always a finite number in (0, 1].
@@ -2158,6 +2203,7 @@ window.NovelAudio = (function () {
       if (name === '@recent') ids = this.history.getIds();
       else if (name === '@liked') ids = this.likes.getIds();
       else if (name.indexOf('@list:') === 0) ids = this.customPlaylists.getIds(name.slice(6));
+      else if (name.indexOf('@podcast:') === 0) return PodcastTracks.idsFor(name.slice(9));   // null until the page has registered them
       if (!ids) return null;
       const known = new Set(state.tracks.map(t => t.id));
       return ids.filter(id => known.has(id));
@@ -2321,6 +2367,10 @@ window.NovelAudio = (function () {
           state.sleepTimerDeadline - Date.now() < (sec + 20) * 1000) return;
       const next = PlaybackQueue.peekNext();
       if (!next) return;
+      // Podcasts do not crossfade: they play at their own speed, and an episode just ends.
+      const here = MediaLibrary.getTrack(state.currentTrackId);
+      const there = MediaLibrary.getTrack(next);
+      if ((here && here.podcast) || (there && there.podcast)) { this._armedFor = state.currentTrackId; return; }
       // On success the new track becomes current, so there is nothing to arm. An
       // explicit `false` means "not now" and is asked again on the next tick; any
       // other answer from an engine that did not switch tracks counts as handled.
@@ -2333,6 +2383,21 @@ window.NovelAudio = (function () {
       if (!isFinite(v)) return;
       state.features.crossfade.seconds = Math.max(0, Math.min(12, Math.round(v)));
       Prefs.save();
+    },
+  });
+
+  /* ---- Podcast playback speed --------------------------------------------
+     A podcast episode plays at its channel's remembered speed; everything else at 1. Applied whenever a track starts. */
+  AudioFeatures.register({
+    id: 'podcastPlayback', label: 'Podcast playback', status: 'working',
+    defaults: {},
+    persistKeys: [],
+    rate: 1,
+    trackStart(track) { this.apply(track); },
+    apply(track) {
+      this.rate = track && track.podcast ? PodcastTracks.speedFor(track.podcastChannel) : 1;
+      try { if (AudioEngine && AudioEngine.setSpeed) AudioEngine.setSpeed(this.rate); } catch (e) { console.error('setSpeed failed', e); }
+      if (typeof updatePodcastControls === 'function') updatePodcastControls(track);
     },
   });
 
@@ -2388,7 +2453,7 @@ window.NovelAudio = (function () {
     },
 
     trackStart(track) {
-      if (!track) return;
+      if (!track || track.podcast) return;          // podcasts are not songs: not in Recently played
       this._load();
       const ref = this._refOf(track.id, track);
       const entry = { id: track.id, ref: ref, t: Date.now(),
@@ -2454,10 +2519,11 @@ window.NovelAudio = (function () {
        coverTint    colour the screens from the current cover art
        removeDuplicates  after a scan, move copies of the same song (same title and artist, or the same source link) out of the library
        lightMode    clean light surfaces with dark text
+       podcastsEnabled  the Podcast channels feature (Home shelf, background checks); off until switched on in Settings
        dockOrder    the order of the bottom bar (and of swiping between screens), view names joined by commas; '' = the default order */
   AudioFeatures.register({
     id: 'appSettings', label: 'App settings', status: 'working',
-    defaults: { btAutoStart: true, starPattern: true, animatedSky: true, randomComets: true, coverTint: true, removeDuplicates: true, lightMode: false, backgroundDownloads: true, userName: '', dockOrder: '' },
+    defaults: { btAutoStart: true, starPattern: true, animatedSky: true, randomComets: true, coverTint: true, removeDuplicates: true, lightMode: false, backgroundDownloads: true, userName: '', dockOrder: '', podcastsEnabled: false },
   });
 
   /* ---- Duplicate song memory ----------------------------------------------------
@@ -2533,7 +2599,7 @@ window.NovelAudio = (function () {
     persistKeys: [],
     trackStart(track) {
       Prefs.save();
-      if (track) ResumePoint.write(track.id, state.currentTrackId === track.id ? state.positionSec : 0);
+      if (track && !track.podcast) ResumePoint.write(track.id, state.currentTrackId === track.id ? state.positionSec : 0);
     },
   });
 
@@ -2657,6 +2723,47 @@ window.NovelAudio = (function () {
   const artCache = {};
   let queueRenderKey = null;
   let artShownFor = null;
+  /* The extra row under the transport buttons, shown only while a podcast episode is the current track: skip back 15 s,
+     the speed (tap to step through 0.75x to 2x; remembered for the channel), skip forward 30 s. */
+  const PODCAST_SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
+  const speedLabel = (rate) => String(Math.round(rate * 100) / 100) + '\u00d7';
+  function updatePodcastControls(track) {
+    if (!els.podControls) return;
+    const on = !!(track && track.podcast);
+    els.podControls.hidden = !on;
+    if (els.panel) els.panel.classList.toggle('podcast-art', on);
+    if (on && els.podSpeed) els.podSpeed.textContent = speedLabel(PodcastTracks.speedFor(track.podcastChannel));
+  }
+
+  const currentPodcast = () => {
+    const t = state.currentTrackId ? MediaLibrary.getTrack(state.currentTrackId) : null;
+    return t && t.podcast ? t : null;
+  };
+  function podcastSkip(delta) {
+    if (!currentPodcast()) return false;
+    AudioEngine.seek(Math.max(0, state.positionSec + delta));
+    return true;
+  }
+  // Sets (and remembers, per channel) the playback speed of the podcast that is playing; returns the speed, 0 if it is not one.
+  function setPodcastSpeed(rate) {
+    const track = currentPodcast();
+    if (!track) return 0;
+    const r = Math.max(0.5, Math.min(3, Number(rate) || 1));
+    PodcastTracks.speeds.set(track.podcastChannel, r);
+    AudioFeatures.podcastPlayback.apply(track);
+    if (typeof window.onPodcastSpeedChanged === 'function') {
+      try { window.onPodcastSpeedChanged(track.podcastChannel, r); } catch (e) { console.error('podcast speed handler failed', e); }
+    }
+    return r;
+  }
+  function cyclePodcastSpeed() {
+    const track = currentPodcast();
+    if (!track) return 0;
+    const now = PodcastTracks.speedFor(track.podcastChannel);
+    const at = PODCAST_SPEEDS.findIndex((r) => Math.abs(r - now) < 0.01);
+    return setPodcastSpeed(PODCAST_SPEEDS[(at + 1) % PODCAST_SPEEDS.length]);
+  }
+
   function updateArtwork(track) {
     if (!els.artwork) return;
     const id = track ? track.id : null;
@@ -2700,6 +2807,7 @@ window.NovelAudio = (function () {
     if (name === 'all') return 'All songs';
     if (name === '@recent') return 'Recently played';
     if (name === '@liked') return 'Liked';
+    if (typeof name === 'string' && name.indexOf('@podcast:') === 0) return 'Podcast';
     if (typeof name === 'string' && name.indexOf('@list:') === 0) {
       const l = AudioFeatures.customPlaylists.list().find(x => String(x.id) === name.slice(6));
       return l ? l.name : 'Playlist';
@@ -2724,6 +2832,10 @@ window.NovelAudio = (function () {
       els.nextBtn = document.getElementById('audio-next-btn');
       els.shuffleBtn = document.getElementById('audio-shuffle-btn');
       els.repeatBtn = document.getElementById('audio-repeat-btn');
+      els.podControls = document.getElementById('audio-podcast-controls');
+      els.podBack = document.getElementById('audio-pod-back');
+      els.podSpeed = document.getElementById('audio-pod-speed');
+      els.podFwd = document.getElementById('audio-pod-fwd');
       els.volume = document.getElementById('audio-volume');
       els.volumeValue = document.getElementById('audio-volume-value');
       els.sleep = document.getElementById('audio-sleep');
@@ -2862,6 +2974,10 @@ window.NovelAudio = (function () {
         PlaybackQueue.cycleRepeat();
         Prefs.save();
       });
+
+      if (els.podBack) els.podBack.addEventListener('click', () => podcastSkip(-15));
+      if (els.podFwd) els.podFwd.addEventListener('click', () => podcastSkip(30));
+      if (els.podSpeed) els.podSpeed.addEventListener('click', cyclePodcastSpeed);
 
       els.volume.addEventListener('input', () => {
         AudioEngine.setVolume(parseInt(els.volume.value, 10) / 100);
@@ -3664,6 +3780,7 @@ window.NovelAudio = (function () {
       els.npTitle.textContent = track ? track.title : (state.scanning ? 'Scanning…' : 'The sky is quiet');
       els.npArtist.textContent = track ? (track.artist || 'Unknown artist') : (state.scanning ? 'Looking through your music folder' : 'Pick a star below');
       updateArtwork(track);
+      updatePodcastControls(track);
       els.playBtn.classList.toggle('is-playing', !!state.playing);
       // Top-bar music shortcut: shown once a track is loaded or playing
       // (the sidebar's own button steps aside while it is visible).
@@ -3882,6 +3999,36 @@ window.NovelAudio = (function () {
       Prefs.save();
       return true;
     },
+
+    /* Podcasts (podcasts.js). registerPodcastTracks: the downloaded episodes, [{ path, title, artist, channelId }], newest
+       first; they are playable but not part of the library. playPodcast: plays one of them with the channel's other
+       downloaded episodes as the queue. isPodcastTrack: for the pages that must not treat it as a song. */
+    registerPodcastTracks(list) {
+      PodcastTracks.set(list);
+      if (String(state.activePlaylist).indexOf('@podcast:') === 0 && !AudioFeatures.selectionFor(state.activePlaylist)) {
+        AudioUI.selectPlaylist('all');          // the channel was removed or its episodes were deleted
+      }
+      return PodcastTracks.byId.size;
+    },
+    playPodcast(path) {
+      const track = PodcastTracks.byId.get(path);
+      if (!track) return false;
+      AudioUI.selectPlaylist('@podcast:' + track.podcastChannel);
+      AudioEngine.play(track.id);
+      return true;
+    },
+    isPodcastTrack(id) { return PodcastTracks.byId.has(id); },
+    /* The podcast that is playing, for podcasts.js (saving the position, the end): null when the current track is a song. */
+    getPodcastPlayback() {
+      const t = currentPodcast();
+      return t ? { path: t.path, channelId: t.podcastChannel, positionSec: state.positionSec, durationSec: state.durationSec, playing: !!state.playing } : null;
+    },
+    notePodcastPosition(path, sec) {
+      const t = PodcastTracks.byId.get(path);
+      if (t) t.resumeSec = Number(sec) > 0 ? Number(sec) : 0;
+    },
+    podcastSkip, setPodcastSpeed, cyclePodcastSpeed,
+    getCurrentPodcastPath() { const t = MediaLibrary.getTrack(state.currentTrackId); return t && t.podcast ? t.path : ''; },
 
     /* Search tab and song memory (song-search.js, song-memory.js). */
     getTracks() { return state.tracks; },
@@ -4203,7 +4350,22 @@ window.NovelAudio = (function () {
       } else { return false; }
       if (quiet) { MediaLibrary.infoRev++; MediaLibrary.playlistFilesChanged(); return true; }
       this._playlistsChanged();
+      this.deleteIfEmptied(key);
       return true;
+    },
+
+    // A playlist whose last song was just taken out is deleted. Only call this after a removal: a playlist that
+    // was only now created is empty too, and must stay. Entries whose file is missing still count as songs, and
+    // folder playlists cannot be deleted (deletePlaylist refuses them).
+    deleteIfEmptied(key) {
+      MediaLibrary.playlistFilesChanged();
+      const info = this.getPlaylistInfo(key);
+      if (!info || !info.canDelete || info.count) return false;
+      if (info.kind !== 'list') {
+        const rec = MediaLibrary.playlistRecord(info.name);
+        if (!rec || (rec.songs || []).length) return false;
+      }
+      return this.deletePlaylist(key).ok;
     },
 
     // The "Edit playlist" screen saves once: `order` = the song ids in the wanted order, `removed` = the ids taken
@@ -4246,6 +4408,7 @@ window.NovelAudio = (function () {
         }
       }
       this._playlistsChanged();
+      if (done) this.deleteIfEmptied(key);
       return { ok: true, removed: done };
     },
 
@@ -4336,11 +4499,13 @@ window.NovelAudio = (function () {
       const b = window.AndroidBridge;
       if (!track || !b || typeof b.songDelete !== 'function') return false;
       const wasCurrent = state.currentTrackId === id;
+      const heldIn = this.getSongPlaylists(id);
       if (wasCurrent) AudioEngine.pause();                      // let go of the file first
       let ok = false;
       try { ok = !!b.songDelete(track.path); } catch (e) { ok = false; }
       if (!ok) return false;
       MediaLibrary.forget(id, wasCurrent);
+      heldIn.forEach(key => this.deleteIfEmptied(key));
       return true;
     },
 

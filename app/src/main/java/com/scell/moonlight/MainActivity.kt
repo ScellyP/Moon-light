@@ -53,6 +53,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.Executors
 import java.io.File
 import java.io.FileInputStream
 import java.io.FilterInputStream
@@ -226,6 +227,10 @@ class MainActivity : ComponentActivity() {
         SongDownloader.getInstance(applicationContext)
     }
 
+    private val ytmExecutor by lazy {
+        Executors.newCachedThreadPool()
+    }
+
     fun notifySongDownloadProgress(jobId: String, progressJson: String) {
         callPage("onSongDownloadProgress", JSONObject.quote(jobId) + ", " + progressJson)
     }
@@ -265,6 +270,8 @@ class MainActivity : ComponentActivity() {
     // The shared Songs folder, in this app's own folder next to settings.txt and the playlist files
     // (Moonlight/playlists/): see SongLibrary.kt. New downloads go here; Novel/Audio is still read.
     private val songsRoot = File(playerRoot, "Songs")
+    // Podcast episodes (Podcasts.kt) live here, outside the music library: never scanned, but playable.
+    private val podcastsRoot = File(PodcastManager.PODCAST_DIR)
 
     // Your edits to song titles / artists / albums (an overlay, the files are never changed): see SongEdits.kt.
     private val songEdits = SongEdits(File(playerRoot, "song-edits.json"))
@@ -315,6 +322,9 @@ class MainActivity : ComponentActivity() {
 
     // The in-app updater (GitHub Releases -> download -> PackageInstaller): see AppUpdater.kt and the
     // update bar in app-update.js. Its state reaches the page through window.onUpdateState(json).
+    // Podcasts: YouTube channels followed like podcast shows (Podcasts.kt, podcasts.js).
+    private val podcasts: PodcastManager by lazy { PodcastManager.get(applicationContext) }
+
     private val appUpdater: AppUpdater = AppUpdater(
         activity = this,
         onState = { json -> callPage("onUpdateState", JSONObject.quote(json)) },
@@ -341,7 +351,8 @@ class MainActivity : ComponentActivity() {
             val file = File(raw).canonicalFile
             val inAudio = file.path.startsWith(audioRoot.canonicalFile.path + File.separator)
             val inSongs = file.path.startsWith(songsRoot.canonicalFile.path + File.separator)
-            if (!inAudio && !inSongs) return null
+            val inPodcasts = file.path.startsWith(podcastsRoot.canonicalFile.path + File.separator)
+            if (!inAudio && !inSongs && !inPodcasts) return null
             if (!file.isFile) return null
             if (!audioExtensions.contains(file.extension.lowercase())) return null
             file
@@ -562,6 +573,13 @@ class MainActivity : ComponentActivity() {
         handleIncomingViewIntent(intent)
         // Keeps updating the app while it is closed (see BackgroundUpdater.kt).
         BackgroundUpdater.schedule(applicationContext)
+        // Podcasts: the page hears about changes, the background check stays scheduled, and new videos are looked
+        // for a little after launch (not while the splash and the library scan are busy).
+        podcasts.pageEvents = { fn, args -> runOnUiThread { callPage(fn, args) } }
+        podcasts.ensureScheduled()
+        if (podcasts.enabled() && podcasts.channelCount() > 0) {
+            screenHandler.postDelayed({ Thread { try { podcasts.checkAll() } catch (e: Exception) { /* next time */ } }.start() }, 12000L)
+        }
         // A few seconds after launch, so the check does not compete with the splash and the library scan.
         screenHandler.postDelayed({ appUpdater.checkOnStart() }, 6000L)
         // If access was already granted, make sure the folders exist right away.
@@ -597,6 +615,9 @@ class MainActivity : ComponentActivity() {
         // originating from a fresh tap — the *first* play always does come
         // from a genuine tap on the play button.
         webView.settings.mediaPlaybackRequiresUserGesture = false
+        // Artist pictures and song covers in online search (index.html's img-src lists the same hosts).
+        fun isCoverHost(host: String?): Boolean =
+            host != null && listOf("googleusercontent.com", "ggpht.com", "ytimg.com").any { host == it || host.endsWith(".$it") }
         webView.webViewClient = object : WebViewClient() {
             // The only page this WebView may show is the app itself. A link
             // the user taps that points at http/https goes to the external
@@ -613,10 +634,12 @@ class MainActivity : ComponentActivity() {
             }
 
             // Everything the page requests is answered here: its own assets
-            // through the asset loader, music through serveAudio(), and every
-            // other host or path is refused (no network from the page).
+            // through the asset loader, music through serveAudio(). The only network
+            // requests allowed are https pictures from YouTube's image hosts (online
+            // search); every other host or path is refused.
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val target = request.url
+                if (target.scheme == "https" && request.method == "GET" && isCoverHost(target.host)) return null
                 if (target.scheme != "https" || target.host != appHost) return plainResponse(403)
                 if (request.method != "GET") return plainResponse(405)
                 val path = target.path ?: return plainResponse(404)
@@ -1190,6 +1213,7 @@ class MainActivity : ComponentActivity() {
             songDownloader.release()
         }
         appUpdater.release()
+        podcasts.pageEvents = null
         busyCheck = null
         screenHandler.removeCallbacks(releaseScreenRunnable)
         screenHandler.removeCallbacks(closeRunnable)
@@ -1335,6 +1359,100 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 false
             }
+        }
+
+        // --- YouTube Music Artist & Song Browse / Search Bridge ---
+
+        private fun executeYtm(
+            callbackName: String,
+            jobId: String,
+            fallbackError: String,
+            block: (YtMusicAuth.Result.Success?) -> String
+        ) {
+            ytmExecutor.execute {
+                try {
+                    val auth = YtMusicAuth.buildHeaders(filesDir)
+                    if (auth is YtMusicAuth.Result.Failure.SessionExpired) {
+                        runOnUiThread {
+                            callPage(callbackName, JSONObject.quote(jobId) + ", " + JSONObject.quote("SESSION_EXPIRED") + ", " + JSONObject.quote(auth.message))
+                        }
+                        return@execute
+                    }
+                    val authSuccess = auth as? YtMusicAuth.Result.Success
+                    val json = block(authSuccess)
+                    runOnUiThread {
+                        callPage(callbackName, JSONObject.quote(jobId) + ", " + JSONObject.quote("OK") + ", " + JSONObject.quote(json))
+                    }
+                } catch (e: YtMusicBrowse.SessionExpiredException) {
+                    runOnUiThread {
+                        callPage(callbackName, JSONObject.quote(jobId) + ", " + JSONObject.quote("SESSION_EXPIRED") + ", " + JSONObject.quote(e.message ?: "YouTube sign-in required"))
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        callPage(callbackName, JSONObject.quote(jobId) + ", " + JSONObject.quote("ERROR") + ", " + JSONObject.quote(e.message ?: fallbackError))
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun ytmSearch(query: String, jobId: String) {
+            executeYtm("onYtmSearch", jobId, "Search failed") { auth ->
+                YtMusicBrowse.searchResultToJson(YtMusicBrowse.search(query, auth))
+            }
+        }
+
+        @JavascriptInterface
+        fun ytmSearchArtist(query: String, jobId: String) {
+            executeYtm("onYtmSearchArtist", jobId, "Artist search failed") { auth ->
+                YtMusicBrowse.artistsToJson(YtMusicBrowse.searchArtist(query, auth))
+            }
+        }
+
+        @JavascriptInterface
+        fun ytmSearchSongs(query: String, jobId: String) {
+            executeYtm("onYtmSearchSongs", jobId, "Songs search failed") { auth ->
+                YtMusicBrowse.tracksToJson(YtMusicBrowse.searchSongs(query, auth))
+            }
+        }
+
+        @JavascriptInterface
+        fun ytmArtistSections(artistId: String, jobId: String) {
+            executeYtm("onYtmArtistSections", jobId, "Fetching sections failed") { auth ->
+                YtMusicBrowse.sectionsToJson(YtMusicBrowse.artistSections(artistId, auth))
+            }
+        }
+
+        @JavascriptInterface
+        fun ytmSectionTracks(sectionId: String, continuation: String, jobId: String) {
+            executeYtm("onYtmSectionTracks", jobId, "Fetching tracks failed") { auth ->
+                YtMusicBrowse.tracksPageToJson(YtMusicBrowse.sectionTracks(sectionId, continuation.ifBlank { null }, auth))
+            }
+        }
+
+        @JavascriptInterface
+        fun ytmSectionTracksParams(sectionId: String, params: String, continuation: String, jobId: String) {
+            executeYtm("onYtmSectionTracks", jobId, "Fetching tracks failed") { auth ->
+                YtMusicBrowse.tracksPageToJson(
+                    YtMusicBrowse.sectionTracks(sectionId, continuation.ifBlank { null }, auth, params.ifBlank { null })
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun ytmBulkState(): String = songDownloader.bulkStateJson()
+
+        @JavascriptInterface
+        fun ytmClearBulk() { songDownloader.clearFinishedBulk() }
+
+        @JavascriptInterface
+        fun ytmBulkDownload(tracksJson: String, folder: String, jobId: String): Boolean {
+            return songDownloader.startBulkDownload(tracksJson, folder, jobId)
+        }
+
+        @JavascriptInterface
+        fun ytmCancelBulkDownload(jobId: String): Boolean {
+            return songDownloader.cancelBulkDownload(jobId)
         }
 
         // The text on the clipboard ("" if none), for the "Click to paste" button. Android only lets
@@ -1657,6 +1775,72 @@ class MainActivity : ComponentActivity() {
             songDownloader.setBackgroundDownloadsEnabled(enabled)
         }
 
+        // Podcasts (podcasts.js; PodcastManager in Podcasts.kt). The page reads the whole state with podcastList()
+        // and is told about changes through window.onPodcastChanged(libraryChanged). podcastAdd answers through
+        // window.onPodcastAdded(ok, message); podcastCheckNow through window.onPodcastChecked(newVideoCount, -1 = failed).
+        // podcastImage("c:<channel id>" | "v:<video id>") is a channel icon or a thumbnail as a data: URI ("" = not here yet).
+        // podcastSetEnabled: the Settings switch "Podcast channels" (off by default); the page sends it on every launch.
+        @JavascriptInterface
+        fun podcastSetEnabled(on: Boolean) { podcasts.setEnabled(on) }
+
+        @JavascriptInterface
+        fun podcastList(): String = podcasts.listJson()
+
+        @JavascriptInterface
+        fun podcastAdd(input: String) {
+            Thread {
+                val error = try { podcasts.addChannel(input) } catch (e: Exception) { "Could not add that channel." }
+                runOnUiThread { callPage("onPodcastAdded", (error == null).toString() + ", " + JSONObject.quote(error ?: "")) }
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun podcastRemove(id: String): Boolean = podcasts.removeChannel(id)      // also stops its downloads and deletes its episodes
+
+        @JavascriptInterface
+        fun podcastSetNotify(id: String, on: Boolean): Boolean = podcasts.setNotify(id, on)
+
+        @JavascriptInterface
+        fun podcastCheckNow() {
+            Thread {
+                val found = try { podcasts.checkAll() } catch (e: Exception) { -1 }
+                runOnUiThread { callPage("onPodcastChecked", found.toString()) }
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun podcastDownload(channelId: String, videoId: String): Boolean = podcasts.download(channelId, videoId)
+
+        @JavascriptInterface
+        fun podcastSetAuto(channelId: String, on: Boolean): Boolean = podcasts.setAutoDownload(channelId, on)
+
+        @JavascriptInterface
+        fun podcastSetWifiOnly(channelId: String, on: Boolean): Boolean = podcasts.setWifiOnly(channelId, on)
+
+        @JavascriptInterface
+        fun podcastSetKeep(channelId: String, count: Int): Boolean = podcasts.setKeep(channelId, count)
+
+        @JavascriptInterface
+        fun podcastSetSpeed(channelId: String, speed: Double): Boolean = podcasts.setSpeed(channelId, speed)
+
+        @JavascriptInterface
+        fun podcastDeleteAll(channelId: String): Boolean = podcasts.deleteAllDownloads(channelId)
+
+        // podcastSaveProgress: where the player is in a downloaded episode (every ~5 s while it plays), for resuming.
+        @JavascriptInterface
+        fun podcastSaveProgress(path: String, positionSec: Double, durationSec: Double) {
+            podcasts.saveProgress(path, positionSec.toInt(), durationSec.toInt())
+        }
+
+        @JavascriptInterface
+        fun podcastMarkFinished(path: String) { podcasts.markFinished(path) }
+
+        @JavascriptInterface
+        fun podcastDeleteEpisode(channelId: String, videoId: String): Boolean = podcasts.deleteEpisode(channelId, videoId)
+
+        @JavascriptInterface
+        fun podcastImage(key: String): String = podcasts.imageDataUri(key)
+
         // Dynamic notification accent colours from Moonlight's active cover-art tint or theme.
         @JavascriptInterface
         fun setNotificationAccent(accentHex: String, accentStrongHex: String) {
@@ -1889,6 +2073,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Playback speed (podcasts only: the page sets it to 1 for songs). ExoPlayer keeps the pitch.
+        @JavascriptInterface
+        fun nativeAudioSetSpeed(speed: Double) {
+            runOnUiThread { mediaController?.setPlaybackSpeed(speed.toFloat().coerceIn(0.5f, 3f)) }
+        }
+
         // Replay-gain boost for quiet tracks (see NativeAudioEffects.kt).
         @JavascriptInterface
         fun nativeAudioSetBoostDb(db: Double) {
@@ -2051,6 +2241,7 @@ class MainActivity : ComponentActivity() {
     // file's tags (keyed by path + size + modified time) so unchanged files
     // are not parsed again on the next launch.
     @Volatile private var audioScanRunning = false
+    @Volatile private var audioScanPending = false
     @Volatile private var jsWantsAudio = false
     @Volatile private var audioScanJson: String? = null
     @Volatile private var audioScanAt = 0L
@@ -2130,8 +2321,12 @@ class MainActivity : ComponentActivity() {
      *     standalone-track.mp3      -> no playlist
      */
     private fun runAudioScan() {
-        if (audioScanRunning) return
+        if (audioScanRunning) {
+            audioScanPending = true
+            return
+        }
         audioScanRunning = true
+        audioScanPending = false
         Thread {
             try {
                 if (!hasStoragePermission()) {
@@ -2196,9 +2391,11 @@ class MainActivity : ComponentActivity() {
                 audioScanRunning = false
 
                 runOnUiThread { if (jsWantsAudio) deliverAudioList(json) }
+                if (audioScanPending) runAudioScan()
             } catch (e: Exception) {
                 audioScanRunning = false
                 if (jsWantsAudio) runOnUiThread { notifyError("Could not scan /storage/emulated/0/Novel/Audio: ${e.message}") }
+                if (audioScanPending) runAudioScan()
             }
         }.start()
     }

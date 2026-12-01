@@ -267,6 +267,219 @@ check('the song being played is marked', () => {
   assert.ok(p.byClass('srch-row').find((r) => r.getAttribute('data-id') === '/a/2.mp3').classList.contains('playing'));
 });
 
+check('typing @ with empty query keeps normal empty search screen without artist suggestion chips', () => {
+  const p = makePage();
+  p.type('@');
+  assert.strictEqual(p.body.attrs['data-state'], 'empty');
+  assert.strictEqual(p.byClass('srch-chip-btn').length, 0);
+  assert.ok(!/Taylor Swift/.test(p.body.textContent));
+});
+
+check('typing @Queen calls AndroidBridge.ytmSearch and renders DidYouMean, artists and songs', () => {
+  const p = makePage();
+  let searchedQuery = null;
+  let searchedJob = null;
+  p.sandbox.AndroidBridge = {
+    ytmSearch: (q, jobId) => {
+      searchedQuery = q;
+      searchedJob = jobId;
+    }
+  };
+  p.type('@Queen');
+  assert.strictEqual(searchedQuery, 'Queen');
+  assert.ok(searchedJob);
+
+  // Deliver search results
+  p.sandbox.onYtmSearch(searchedJob, 'OK', JSON.stringify({
+    didYouMean: 'Queen Band',
+    artists: [{ name: 'Queen', id: 'UCEPMVbUzImPl4p8k4LkGevA', avatarUrl: 'https://example.com/queen.jpg' }],
+    tracks: [{ title: 'Bohemian Rhapsody', artist: 'Queen', album: 'A Night at the Opera', duration: '5:55', videoId: 'BSTsnWoslP4', coverUrl: 'https://example.com/cover.jpg' }]
+  }));
+
+  assert.strictEqual(p.body.attrs['data-state'], 'ytm-results');
+  assert.ok(/Did you mean/.test(p.body.textContent));
+  assert.ok(/@Queen Band/.test(p.body.textContent));
+
+  const rows = p.byClass('srch-row');
+  assert.strictEqual(rows.length, 2); // 1 artist, 1 song
+  assert.ok(/Queen/.test(rows[0].textContent));
+  assert.ok(/Bohemian Rhapsody/.test(rows[1].textContent));
+});
+
+check('tapping an artist opens discography, loads sections and tracks, and allows bulk download', () => {
+  const p = makePage();
+  let artistJob = null;
+  let tracksJob = null;
+  let bulkDownloadedJson = null;
+  let bulkFolder = null;
+
+  p.sandbox.AndroidBridge = {
+    ytmSearch: (q, jobId) => {
+      p.sandbox.onYtmSearch(jobId, 'OK', JSON.stringify({
+        artists: [{ name: 'Queen', id: 'UCEPMVbUzImPl4p8k4LkGevA', avatarUrl: '' }],
+        tracks: []
+      }));
+    },
+    ytmArtistSections: (artistId, jobId) => {
+      artistJob = jobId;
+    },
+    ytmSectionTracks: (secId, cont, jobId) => {
+      tracksJob = jobId;
+    },
+    ytmBulkDownload: (json, folder, jobId) => {
+      bulkDownloadedJson = json;
+      bulkFolder = folder;
+      return true;
+    }
+  };
+
+  p.type('@Queen');
+  const artistRow = p.byClass('srch-row')[0];
+  p.click(artistRow);
+
+  assert.strictEqual(p.body.attrs['data-state'], 'ytm-artist');
+  assert.ok(artistJob);
+
+  // Deliver sections
+  p.sandbox.onYtmArtistSections(artistJob, 'OK', JSON.stringify([
+    { title: 'Songs', id: 'VL_Queen_Songs', type: 'songs' },
+    { title: 'Albums', id: 'VL_Queen_Albums', type: 'albums' }
+  ]));
+
+  assert.ok(tracksJob);
+
+  // Deliver section tracks
+  p.sandbox.onYtmSectionTracks(tracksJob, 'OK', JSON.stringify({
+    tracks: [
+      { title: 'Bohemian Rhapsody', artist: 'Queen', album: 'Opera', duration: '5:55', videoId: 'v1', coverUrl: '' },
+      { title: 'Radio Ga Ga', artist: 'Queen', album: 'Works', duration: '5:48', videoId: 'v2', coverUrl: '' }
+    ],
+    continuation: 'ctoken123'
+  }));
+
+  const trackRows = p.byClass('srch-row');
+  assert.strictEqual(trackRows.length, 2);
+
+  // Test Select all
+  const selectAllBtn = p.byClass('srch-select-all')[0];
+  p.click(selectAllBtn);
+  assert.strictEqual(selectAllBtn.textContent, 'Deselect all');
+
+  // Test Download action
+  const dlBtn = p.byClass('srch-dl-action')[0];
+  assert.strictEqual(dlBtn.textContent, 'Download (2)');
+  const dlToasts = [];
+  p.sandbox.SongMenu = { toast: (m) => dlToasts.push(m) };
+  p.click(dlBtn);
+
+  assert.ok(bulkDownloadedJson);
+  assert.strictEqual(bulkFolder, 'Queen');
+  assert.deepStrictEqual(dlToasts, ['Downloading']);
+  const downloadedTracks = JSON.parse(bulkDownloadedJson);
+  assert.strictEqual(downloadedTracks.length, 2);
+  assert.strictEqual(downloadedTracks[0].title, 'Bohemian Rhapsody');
+
+  // Test Back button leaves artist page
+  const left = p.sandbox.SongSearch.back();
+  assert.strictEqual(left, true);
+  assert.strictEqual(p.body.attrs['data-state'], 'ytm-results');
+});
+
+check('albums and singles sharing browseId use params, open album tracks, and step back cleanly', () => {
+  const p = makePage();
+  const calls = [];
+  let lastJob = null;
+  p.sandbox.AndroidBridge = {
+    ytmSearch: (q, jobId) => {
+      p.sandbox.onYtmSearch(jobId, 'OK', JSON.stringify({
+        artists: [{ name: 'Queen', id: 'UC_q', avatarUrl: '' }],
+        tracks: []
+      }));
+    },
+    ytmArtistSections: (artistId, jobId) => {
+      p.sandbox.onYtmArtistSections(jobId, 'OK', JSON.stringify([
+        { title: 'Albums', id: 'MPAD_shared', type: 'albums', params: 'pAlbums' },
+        { title: 'Singles & EPs', id: 'MPAD_shared', type: 'singles', params: 'pSingles' }
+      ]));
+    },
+    ytmSectionTracksParams: (secId, params, cont, jobId) => {
+      calls.push([secId, params]);
+      lastJob = jobId;
+    },
+    ytmSectionTracks: (secId, cont, jobId) => {
+      calls.push([secId, '']);
+      lastJob = jobId;
+    }
+  };
+
+  p.type('@Queen');
+  p.click(p.byClass('srch-row')[0]);
+  assert.deepStrictEqual(calls[0], ['MPAD_shared', 'pAlbums']);
+
+  p.sandbox.onYtmSectionTracks(lastJob, 'OK', JSON.stringify({
+    tracks: [],
+    albums: [{ title: 'Greatest Hits', subtitle: 'Album • 1981', id: 'MPREb_gh', params: null, coverUrl: '' }],
+    continuation: null
+  }));
+
+  // Switch to Singles & EPs even though id is the same MPAD_shared
+  const chips = p.byClass('srch-chip-btn');
+  p.click(chips[1]);
+  assert.deepStrictEqual(calls[1], ['MPAD_shared', 'pSingles']);
+  p.sandbox.onYtmSectionTracks(lastJob, 'OK', JSON.stringify({
+    tracks: [],
+    albums: [{ title: 'Radio Single', subtitle: 'Single • 1984', id: 'MPREb_rs', params: null, coverUrl: '' }],
+    continuation: null
+  }));
+
+  // Open album -> loads album tracks -> Back returns to Singles grid -> Back returns to search results
+  const albumCard = p.byClass('srch-album-card')[0];
+  p.click(albumCard);
+  assert.deepStrictEqual(calls[2], ['MPREb_rs', '']);
+  p.sandbox.onYtmSectionTracks(lastJob, 'OK', JSON.stringify({
+    tracks: [{ title: 'Radio Ga Ga', artist: 'Queen', album: 'Radio Single', duration: '5:48', videoId: 'v1', coverUrl: '' }],
+    albums: [],
+    continuation: null
+  }));
+  assert.strictEqual(p.byClass('srch-row').length, 1);
+
+  assert.strictEqual(p.sandbox.SongSearch.back(), true);
+  assert.strictEqual(p.byClass('srch-album-card').length, 1, 'first back restores artist section grid');
+  assert.strictEqual(p.sandbox.SongSearch.back(), true);
+  assert.strictEqual(p.body.attrs['data-state'], 'ytm-results', 'second back returns to YTM search results');
+});
+
+check('clearing search cancels pending ytmSearch callback so late results do not hijack empty screen', () => {
+  const p = makePage();
+  let pendingJob = null;
+  p.sandbox.AndroidBridge = {
+    ytmSearch: (q, jobId) => { pendingJob = jobId; }
+  };
+  p.type('@Queen');
+  assert.strictEqual(p.body.attrs['data-state'], 'ytm-loading');
+  p.click(p.dom.byId['srch-clear']);
+  assert.strictEqual(p.body.attrs['data-state'], 'empty');
+  p.sandbox.onYtmSearch(pendingJob, 'OK', JSON.stringify({
+    artists: [{ name: 'Queen', id: 'UC_q', avatarUrl: '' }],
+    tracks: []
+  }));
+  assert.strictEqual(p.body.attrs['data-state'], 'empty');
+});
+
+check('bulk progress callback rescans without showing white popup toast', () => {
+  const p = makePage();
+  const toasts = [];
+  let rescans = 0;
+  p.sandbox.SongMenu = { toast: (msg) => toasts.push(msg) };
+  p.sandbox.NovelAudio.rescan = () => { rescans++; };
+
+  p.sandbox.onYtmBulkProgress('b1', JSON.stringify({ status: 'downloading', completed: 1, total: 2 }));
+  p.sandbox.onYtmBulkProgress('b1', JSON.stringify({ status: 'done', completed: 2, total: 2 }));
+
+  assert.strictEqual(rescans, 1);
+  assert.strictEqual(toasts.length, 0, 'no random white popup toast shown');
+});
+
 /* ---------------------------------------------------------------- the page structure */
 const body = HTML.slice(HTML.indexOf('<body'));
 

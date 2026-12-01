@@ -99,6 +99,10 @@
   }, { passive: true });
   panel.addEventListener('touchmove', function (e) {
     if (!drag) return;
+    if (window.DownloadQueue && window.DownloadQueue.isDragging && window.DownloadQueue.isDragging()) {
+      drag = null;
+      return;
+    }
     var ui = window.SpotifyUI;
     if (e.touches.length !== 1 || !ui || !ui.dragView) { cancelDragRaf(); if (drag.active && ui && ui.releaseView) ui.releaseView(0, 0); drag = null; return; }
     var t = e.touches[0], dx = t.clientX - drag.x, dy = t.clientY - drag.y;
@@ -147,6 +151,7 @@
       return true;
     }
     if (window.DockOrder && window.DockOrder.isOpen && window.DockOrder.isOpen()) { window.DockOrder.close(); return true; }
+    if (window.PodcastsUI && window.PodcastsUI.back && window.PodcastsUI.back()) return true;    // the question, the add box, then the channel page
     if (window.NovelAudio && window.NovelAudio.isDuplicateDialogOpen && window.NovelAudio.isDuplicateDialogOpen()) {
       window.NovelAudio.closeDuplicateDialog();
       return true;
@@ -170,6 +175,7 @@
     }
     // A Search category / album / genre page: Back returns to the Search landing page first.
     if (panel.getAttribute('data-view') === 'search' && window.SongSearch && window.SongSearch.back && window.SongSearch.back()) return true;
+    if (panel.getAttribute('data-view') === 'download' && window.DownloadQueue && window.DownloadQueue.closeNewPlaylist && window.DownloadQueue.closeNewPlaylist()) return true;
     if (panel.getAttribute('data-view') !== 'library' && window.SpotifyUI && window.SpotifyUI.setView) {
       window.SpotifyUI.setView('library');
       return true;

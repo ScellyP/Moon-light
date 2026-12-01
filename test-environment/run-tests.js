@@ -11,6 +11,7 @@ const TESTS_DIR = path.resolve(ROOT_DIR, 'tests');
 
 const testFiles = [
   'song-download.test.js',
+  'download-queue.test.js',
   'playlist-records.test.js',
   'index-html.test.js',
   'playlist-editor.test.js',

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.googleusercontent.com https://*.ggpht.com https://*.ytimg.com; media-src 'self'; font-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0d12">
 <meta name="color-scheme" content="dark">
@@ -1267,6 +1267,115 @@ input[type="range"]:disabled::-webkit-slider-thumb { background: var(--faint); }
   font: 500 12px/1 var(--font-ui); cursor: pointer; padding: 4px;
 }
 .dupe-link-btn:hover { color: var(--text); }
+
+/* Podcast playback row (skip back / speed / skip forward), shown only for a podcast episode */
+#audio-podcast-controls { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 10px 0 2px; }
+#audio-podcast-controls[hidden] { display: none; }
+#audio-podcast-controls button { min-width: 72px; height: 38px; padding: 0 14px; border-radius: 999px; cursor: pointer; font: 700 13.5px/1 var(--font-ui);
+  color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); }
+#audio-podcast-controls button:active { transform: scale(.96); }
+#audio-podcast-controls #audio-pod-speed { min-width: 64px; color: var(--sp-accent, var(--accent)); }
+
+/* Podcast channels (podcasts.js): the Home shelf, the channel page and its dialogs */
+.pc-card { flex: 0 0 138px; }
+.pc-card .sp-card-main { align-items: center; }
+.pc-icon {
+  position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 14%, var(--bg)); color: var(--text); font: 800 44px/1 var(--font-ui);
+}
+.pc-card .pc-icon { width: 138px; height: 138px; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+.pc-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pc-icon-small { flex: none; width: 40px; height: 40px; font-size: 18px; }
+.pc-card .sp-card-name { max-width: 100%; text-align: center; }
+.pc-badge {
+  position: absolute; top: 6px; right: 6px; min-width: 24px; height: 24px; padding: 0 7px; box-sizing: border-box; border-radius: 12px;
+  background: var(--sp-accent, var(--accent)); color: var(--accent-ink, #0b0d12); font: 800 12px/24px var(--font-ui); text-align: center;
+}
+.pc-card-new .pc-icon { background: none; border: 1.5px dashed color-mix(in srgb, var(--text) 35%, transparent); box-shadow: none; box-sizing: border-box; }
+.pc-card-new .pc-icon .ico { width: 30%; height: 30%; }
+
+#pc-page-layer { position: fixed; inset: 0; z-index: 290; background: var(--sp-bg, var(--bg)); overflow-y: auto; overscroll-behavior: contain;
+  padding-top: var(--status-bar-height, env(safe-area-inset-top, 0px)); color: var(--text); font-family: var(--font-ui); animation: fadeIn .18s ease both; }
+#pc-page-layer.hidden { display: none; }
+#pc-page { box-sizing: border-box; width: 100%; padding: 0 0 calc(24px + env(safe-area-inset-bottom, 0px)); }
+.pc-page-top { display: flex; align-items: center; gap: 12px; padding: 8px 12px; min-height: 56px; }
+.pc-page-top h1 { flex: 1 1 auto; min-width: 0; margin: 0; font: 700 20px/1.2 var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the hidden attribute must win over the display of flex/inline-flex rows and buttons on this page */
+#pc-page-layer [hidden] { display: none !important; }
+label.sd-switch.pc-notify { padding: 8px 20px; box-sizing: border-box; }
+.pc-notify .sd-switch-text { flex: 1 1 auto; }
+.pc-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 8px 20px; }
+.pc-row .sd-switch-text { flex: 1 1 auto; min-width: 0; }
+.pc-row select { flex: none; min-width: 74px; height: 38px; padding: 0 10px; border-radius: 10px; color: var(--text); font: 700 14px/1 var(--font-ui);
+  background: color-mix(in srgb, var(--text) 9%, var(--sp-bg, var(--bg))); border: 1px solid color-mix(in srgb, var(--text) 20%, transparent); }
+.pc-storage { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px 0; font: 600 13.5px/1.3 var(--font-ui); color: var(--sp-sub, var(--muted)); }
+.pc-storage .pc-btn-ghost { min-height: 36px; font-size: 12.5px; padding: 0 14px; flex: none; }
+.pc-eps { display: flex; flex-direction: column; gap: 22px; padding: 12px 20px 8px; }
+.pc-ep { display: flex; flex-direction: column; gap: 8px; }
+.pc-thumb { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: color-mix(in srgb, var(--text) 10%, var(--bg)); }
+.pc-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.pc-ep.done .pc-thumb { cursor: pointer; }
+.pc-tag { position: absolute; top: 8px; left: 8px; padding: 3px 8px; border-radius: 6px; background: var(--sp-accent, var(--accent)); color: var(--accent-ink, #0b0d12); font: 800 11px/1.2 var(--font-ui); letter-spacing: .06em; }
+.pc-ep-title { font: 700 15px/1.3 var(--font-ui); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pc-ep-meta { font: 400 12.5px/1.35 var(--font-ui); color: var(--sp-sub, var(--muted)); }
+.pc-ep-meta.failed { color: var(--danger, #e77a6a); }
+.pc-ep-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.pc-btn-main, .pc-btn-ghost, .pc-btn-danger {
+  min-height: 40px; padding: 0 18px; border-radius: 999px; cursor: pointer; font: 700 13.5px/1 var(--font-ui);
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+}
+.pc-btn-main { border: 0; background: var(--sp-accent, var(--accent)); color: var(--accent-ink, #0b0d12); }
+.pc-btn-ghost { background: none; color: var(--text); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent); }
+.pc-btn-danger { background: none; color: var(--danger, #e77a6a); border: 1px solid color-mix(in srgb, var(--danger, #e77a6a) 55%, transparent); }
+.pc-btn-main:disabled, .pc-btn-ghost:disabled { opacity: .55; cursor: default; }
+.pc-btn-main:active, .pc-btn-ghost:active, .pc-btn-danger:active { transform: scale(.97); }
+.pc-btn-main .ico, .pc-btn-ghost .ico, .pc-btn-danger .ico { width: 18px; height: 18px; }
+.pc-empty { padding: 28px 4px; text-align: center; color: var(--sp-sub, var(--muted)); font-size: 14px; }
+.pc-remove { display: block; margin: 18px auto 0; padding: 10px 18px; background: none; border: 0; color: var(--danger, #e77a6a); font: 700 13.5px/1 var(--font-ui); cursor: pointer; }
+
+/* Podcast channel options menu (3-dots sheet) & long-press help */
+#pc-menu-layer { z-index: 300; }
+/* Every row lines up the same way, including the switch rows (.sd-switch has its own padding for Settings). */
+#pc-menu-layer .sm-row.pc-menu-opt { box-sizing: border-box; margin: 0; padding: 12px 22px; gap: 18px; min-height: 56px; justify-content: flex-start; font: 400 16.5px/1.25 var(--font-ui); }
+#pc-menu-layer .sm-row-label { white-space: normal; }
+#pc-menu-layer .sm-body { max-height: 85%; }
+.pc-menu-opt { cursor: pointer; -webkit-user-select: none; user-select: none; }
+.pc-menu-opt:active { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.pc-menu-select-row { justify-content: space-between; }
+.pc-menu-select {
+  flex: none; min-width: 74px; height: 36px; padding: 0 10px; border-radius: 8px; color: var(--text);
+  font: 700 13.5px/1 var(--font-ui); background: color-mix(in srgb, var(--text) 9%, var(--sp-bg, var(--bg)));
+  border: 1px solid color-mix(in srgb, var(--text) 20%, transparent); outline: none;
+}
+.pc-menu-storage-row { justify-content: space-between; }
+.pc-storage-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pc-storage-text small { font-size: 12px; color: var(--sp-sub, var(--muted)); font-weight: 400; }
+#pc-menu-icon {
+  flex: none; width: 48px; height: 48px; border-radius: 8px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--text) 10%, var(--bg));
+}
+#pc-menu-icon img { width: 100%; height: 100%; object-fit: cover; }
+#pc-menu-icon .pc-initial { font: 800 20px/1 var(--font-ui); color: var(--sp-sub, var(--muted)); }
+
+.pc-dialog-layer { position: fixed; inset: 0; z-index: 320; display: flex; align-items: center; justify-content: center; padding: 24px;
+  background: rgba(5,6,9,.75); backdrop-filter: blur(8px); animation: fadeIn .18s ease both; }
+.pc-dialog-layer.hidden { display: none; }
+.pc-dialog-box { width: 100%; max-width: 360px; box-sizing: border-box; background: var(--sp-bg, var(--panel)); border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  border-radius: 16px; padding: 22px 20px 18px; box-shadow: 0 24px 60px rgba(0,0,0,.6); color: var(--text); font-family: var(--font-ui); animation: panelIn .22s var(--ease) both; }
+.pc-dialog-box h3 { margin: 0 0 6px; font: 700 18px/1.25 var(--font-ui); }
+.pc-dialog-sub { margin: 0 0 14px; font-size: 13.5px; line-height: 1.45; color: var(--muted); word-break: break-word; }
+.pc-dialog-box input { width: 100%; box-sizing: border-box; padding: 11px 13px; margin-bottom: 8px; background: color-mix(in srgb, var(--text) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); border-radius: 10px; color: var(--text); font: 600 15px/1.2 var(--font-ui); outline: none; }
+.pc-dialog-box input:focus { border-color: var(--sp-accent, var(--accent)); }
+.pc-dialog-status { min-height: 18px; margin-bottom: 8px; font-size: 13px; color: var(--muted); }
+.pc-dialog-status.error { color: var(--danger, #e77a6a); }
+.pc-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.pc-dialog-stack { flex-direction: column; align-items: stretch; }
+.pc-dialog-stack button { width: 100%; }
+
+/* A podcast's cover is its whole 16:9 thumbnail: shown uncropped wherever the player shows the cover */
+#audio-panel.podcast-art #sp-mini-art img, #audio-panel.podcast-art #sp-sheet-art img, #audio-panel.podcast-art #audio-artwork img { object-fit: contain; }
 
 /* Change dock order dialog (dock-order.js): rows are a fixed 56px high so the drag maths is index * 56, like the song editor */
 #dock-order-layer {
@@ -2652,6 +2761,36 @@ input[type="range"]:disabled::-webkit-slider-runnable-track { background: var(--
 /* ---- Download songs tab (song-download.js) ---------------------------------------------------- */
 /* A wizard: one step on screen at a time, each new step fades in where the last one was. */
 #sp-view-download { min-height: 100%; }
+/* Downloads from online search wear the playlist download screen's classes (.dl-sp-*). While they are listed, the
+   empty "paste a link" step makes way for them; clearing or moving all songs brings it back. */
+#dl-queue { flex: none; width: 100%; }
+#dl-queue[hidden], #dl-queue .dlq-edit-btn[hidden] { display: none; }
+#dl-queue .dl-sp-page + .dl-sp-page { margin-top: 28px; }
+#dl-queue:not([hidden]) + #dl-stage[data-step="paste"] { display: none; }
+#dl-queue .dl-sp-cover { touch-action: manipulation; user-select: none; cursor: pointer; }
+.dlq-hint { margin-top: 6px; font: 400 12px/1.3 var(--font-ui); color: var(--sp-sub, var(--muted)); }
+#dl-queue.dlq-sorting .dl-sp-song-row[data-state="done"],
+#dl-queue.dlq-sorting .dl-sp-song-row[data-state="skipped"] { user-select: none; -webkit-touch-callout: none; outline: 1px solid color-mix(in srgb, var(--sp-accent, var(--accent)) 28%, transparent); cursor: grab; }
+#dl-queue .dl-sp-song-row.dlq-picked { opacity: .45; }
+#sp-view-download.dlq-sorting-view { touch-action: auto; }
+.dlq-sorter { position: relative; margin: 0 -20px 14px; padding: 4px 0 10px; background: transparent; color: var(--text); }
+.dlq-sorter-head { display: flex; align-items: center; justify-content: center; text-align: center; gap: 12px; padding: 0 16px 6px; font: 600 12.5px/1.35 var(--font-ui); color: var(--sp-sub, var(--muted)); }
+.dlq-strip { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; scrollbar-width: none; padding: 6px calc(50% - 76px); }
+.dlq-strip::-webkit-scrollbar { display: none; }
+.dlq-card { flex: none; width: 152px; scroll-snap-align: center; text-align: center; cursor: pointer; }
+.dlq-card-art { width: 152px; height: 152px; overflow: hidden; border-radius: 10px; display: flex; align-items: center; justify-content: center; background-color: color-mix(in srgb, var(--text) 10%, transparent); background-position: center; background-size: cover; background-repeat: no-repeat; transition: transform .25s, opacity .25s; }
+.dlq-card-art.dlq-card-art-new { background-color: transparent; border: 1.5px dashed color-mix(in srgb, var(--text) 40%, transparent); box-sizing: border-box; }
+.dlq-card[data-side="left"] .dlq-card-art { transform: perspective(500px) rotateY(32deg) scale(.82); opacity: .75; }
+.dlq-card[data-side="right"] .dlq-card-art { transform: perspective(500px) rotateY(-32deg) scale(.82); opacity: .75; }
+.dlq-sorter.jump .dlq-card-art { transition: none; }
+.dlq-card-art .ico { width: 42px; height: 42px; opacity: .55; }
+.dlq-card-art.dlq-card-art-new .ico { width: 38px; height: 38px; opacity: .8; }
+.dlq-card.over .dlq-card-art { opacity: 1; box-shadow: inset 0 0 0 3px var(--sp-accent, var(--accent)); }
+.dlq-card-name { display: block; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 13px/1.3 var(--font-ui); }
+.dlq-ghost, .dlq-toast { position: fixed; z-index: 410; pointer-events: none; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+.dlq-toast { max-width: 70vw; padding: 8px 14px; border-radius: 999px; background: var(--sp-accent, var(--accent)); color: var(--sp-ink, #000); font: 700 12.5px/1.2 var(--font-ui); }
+.dl-sp-song-row.dlq-ghost { box-sizing: border-box; max-width: 92vw; padding: 8px 10px; border-radius: 10px; background: var(--panel-2, #2a2a2a); color: var(--text); transform: translate(-50%, -110%) scale(.96); }
+.dlq-toast { left: 50%; bottom: 150px; transform: translateX(-50%); }
 #sp-view-download h1 { margin: 0; font: 700 24px/1.2 var(--font-ui); color: var(--text); }
 #dl-body { flex: 1; display: flex; flex-direction: column; padding: 0 20px 24px; }
 #dl-stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 320px; }
@@ -3315,8 +3454,9 @@ html.kb-open .sm-body { padding-bottom: 8px; }
 #sp-album-cover { position: relative; cursor: pointer; }
 #sp-album-cover::after { content: ""; position: absolute; right: 8px; bottom: 8px; width: 30px; height: 30px; border-radius: 50%; background: rgba(0,0,0,.55) center / 16px no-repeat
   url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4L19.2 8.8a2.1 2.1 0 0 0 0-3L18.2 4.8a2.1 2.1 0 0 0-3 0L4 16z'/%3E%3C/svg%3E"); }
-.sm-toast { position: fixed; left: 50%; bottom: calc(96px + var(--nav-bar-height, 0px)); transform: translate(-50%, 12px); z-index: 95; max-width: 86%; padding: 11px 18px; border-radius: 999px;
-  background: var(--text); color: var(--bg); font: 600 13.5px/1.3 var(--font-ui); opacity: 0; pointer-events: none; transition: opacity .18s ease, transform .18s ease; }
+.sm-toast { position: fixed; left: 50%; bottom: calc(96px + var(--nav-bar-height, 0px)); transform: translate(-50%, 12px); z-index: 95; max-width: 86%; padding: 10px 18px; border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 12%, var(--bg)); color: var(--text); border: 1px solid color-mix(in srgb, var(--accent) 45%, color-mix(in srgb, var(--text) 16%, transparent)); box-shadow: 0 10px 28px rgba(0, 0, 0, .45); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  font: 600 13.5px/1.3 var(--font-ui); text-align: center; opacity: 0; pointer-events: none; transition: opacity .18s ease, transform .18s ease; }
 .sm-toast.show { opacity: 1; transform: translate(-50%, 0); }
 #audio-queue li.reveal { animation: smReveal 1.6s ease both; }
 @keyframes smReveal { 0%, 60% { background: color-mix(in srgb, var(--accent) 30%, transparent); } 100% { background: transparent; } }
@@ -3532,8 +3672,8 @@ body.no-comets .comet, body.no-comets .sky .shoot { display: none !important; an
 .srch-row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 6px 0; cursor: pointer; border-radius: 8px; -webkit-user-select: none; user-select: none; content-visibility: auto; contain-intrinsic-size: auto 60px; }
 .srch-row:active { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .srch-row:focus-visible, .srch-tile:focus-visible, .srch-top:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.srch-thumb { width: 48px; height: 48px; flex-shrink: 0; border-radius: 4px; }
-.srch-avatar { width: 48px; height: 48px; flex-shrink: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; color: var(--text); background: color-mix(in srgb, var(--accent) 34%, var(--bg)); }
+.srch-thumb { width: 48px; height: 48px; flex-shrink: 0; border-radius: 4px; object-fit: cover; }
+.srch-avatar { width: 48px; height: 48px; flex-shrink: 0; border-radius: 50%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; color: var(--text); background: color-mix(in srgb, var(--accent) 34%, var(--bg)); }
 .srch-avatar[data-tone="1"] { background: color-mix(in srgb, var(--accent) 52%, var(--bg)); }
 .srch-avatar[data-tone="2"] { background: color-mix(in srgb, var(--accent) 22%, var(--bg)); }
 .srch-avatar[data-tone="3"] { background: color-mix(in srgb, var(--accent) 42%, #402a52); }
@@ -3591,6 +3731,35 @@ mark.srch-hit { background: none; color: inherit; font-weight: 800; }
 .srch-none { padding: 36px 6px; text-align: center; }
 .srch-none h2 { margin: 0 0 8px; font-size: 18px; }
 body.settings-open #srch-input { pointer-events: none; }
+.srch-online-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; margin-left: 6px; }
+.srch-dym { padding: 10px 14px; margin-bottom: 12px; background: color-mix(in srgb, var(--panel-2) 80%, transparent); border: 1px solid var(--border); border-radius: 12px; font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.srch-dym-btn { background: none; border: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; padding: 0; text-decoration: underline; }
+.srch-chips-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 4px 0 10px; }
+.srch-chips-row::-webkit-scrollbar { display: none; }
+.srch-chip-btn { flex-shrink: 0; padding: 6px 14px; border-radius: 999px; border: 0; background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.srch-chip-btn.active { background: var(--accent); color: var(--accent-ink, #000); }
+.srch-dl-btn { width: 36px; height: 36px; border-radius: 50%; border: 0; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: transform .12s; }
+.srch-dl-btn:active { transform: scale(.92); }
+.srch-dl-btn .ico { width: 18px; height: 18px; }
+.srch-check-box { display: none; flex: none; width: 22px; height: 22px; border: 2px solid var(--sp-sub, var(--faint)); border-radius: 50%; place-items: center; transition: all .15s; margin-right: 6px; }
+.srch-check-box .ico { width: 13px; height: 13px; opacity: 0; stroke-width: 2.5; stroke: var(--accent-ink, #000); fill: none; transition: opacity .15s; }
+.srch-selecting .srch-check-box { display: grid; }
+.srch-selecting .srch-dl-btn { display: none; }
+.srch-selecting .srch-row { cursor: pointer; }
+.srch-row.picked .srch-check-box { background: var(--accent); border-color: var(--accent); }
+.srch-row.picked .srch-check-box .ico { opacity: 1; }
+.srch-sticky-bar { position: sticky; bottom: 0; left: 0; right: 0; z-index: 10; display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid var(--border); box-shadow: 0 -4px 16px rgba(0,0,0,0.18); }
+.srch-sticky-bar .srch-pill { flex: 1; height: 42px; border: 0; border-radius: 999px; cursor: pointer; background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); font: 600 14px/1 var(--font-ui); transition: transform .15s; display: inline-flex; align-items: center; justify-content: center; }
+.srch-sticky-bar .srch-pill.primary { background: var(--accent); color: var(--accent-ink, #000); }
+.srch-sticky-bar .srch-pill:active { transform: scale(.97); }
+.srch-album-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 6px 0 16px; }
+.srch-album-card { display: flex; flex-direction: column; gap: 6px; padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; min-width: 0; }
+.srch-album-card:active { opacity: .82; }
+.srch-album-cover { width: 100%; aspect-ratio: 1; border-radius: 8px; object-fit: cover; background: color-mix(in srgb, var(--text) 10%, transparent); display: block; }
+.srch-album-title { font-size: 14px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.srch-album-sub { font-size: 12px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: -2px; }
+.srch-load-more { width: 100%; padding: 14px; margin: 12px 0 24px; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.srch-load-more:active { transform: scale(.98); }
 </style>
 <style id="download-memory-css">
 /* ---- Download tab: songs downloaded before, and similar names (song-download.js, song-memory.js) ---- */
@@ -3740,6 +3909,10 @@ body.settings-open #srch-input { pointer-events: none; }
             <h2 id="audio-playlists-heading">Constellations</h2>
             <div id="sp-shelf-lists-row" class="sp-shelf-row"></div>
           </section>
+          <section id="sp-shelf-podcasts" class="sp-shelf" aria-label="Podcast channels" hidden>
+            <h2>Podcast channels</h2>
+            <div id="sp-shelf-podcasts-row" class="sp-shelf-row"></div>
+          </section>
           <!-- Playlist selector. The old dropdown button stays in the DOM
                because audio-player.js drives it (label/count/swipe); the kit
                hides it and shows the list as rows. Selecting an item never
@@ -3861,6 +4034,12 @@ body.settings-open #srch-input { pointer-events: none; }
             </button>
           </div>
 
+          <div id="audio-podcast-controls" hidden>
+            <button id="audio-pod-back" type="button" title="Back 15 seconds" aria-label="Back 15 seconds">&minus;15s</button>
+            <button id="audio-pod-speed" type="button" title="Playback speed" aria-label="Playback speed">1&times;</button>
+            <button id="audio-pod-fwd" type="button" title="Forward 30 seconds" aria-label="Forward 30 seconds">+30s</button>
+          </div>
+
           <div id="sp-settings">
             <div class="sp-card-title">Playback</div>
             <div class="audio-row">
@@ -3891,6 +4070,8 @@ body.settings-open #srch-input { pointer-events: none; }
             <button type="button" id="dl-cancel-btn" class="dl-cancel-btn sp-icon-btn" title="Cancel download" aria-label="Cancel download"><svg class="ico"><use href="#i-close"/></svg></button>
           </div>
           <div id="dl-body">
+            <!-- Downloads started from online search (download-queue.js). Keep it right before #dl-stage (CSS relies on it). -->
+            <div id="dl-queue" aria-label="Downloads from search" hidden></div>
             <!-- One step at a time: song-download.js replaces this box's content as the steps go by. -->
             <div id="dl-stage" data-step="paste" aria-live="polite"></div>
           </div>
@@ -4046,6 +4227,14 @@ body.settings-open #srch-input { pointer-events: none; }
         </label>
       </section>
 
+      <section class="sd-group" aria-labelledby="sd-podcasts">
+        <h3 class="sd-title" id="sd-podcasts">Podcasts</h3>
+        <label class="sd-switch" for="set-podcasts">
+          <span class="sd-switch-text">Podcast channels<small>Follow YouTube channels on Home like podcasts: see their new videos, get notified, and download episodes as mp3 into their own Podcasts folder. Off until you switch it on.</small></span>
+          <input type="checkbox" id="set-podcasts">
+        </label>
+      </section>
+
       <section class="sd-group" aria-labelledby="sd-backup">
         <h3 class="sd-title" id="sd-backup">Backup & Restore</h3>
         <div class="sd-account" id="backup-create-row">
@@ -4193,6 +4382,111 @@ body.settings-open #srch-input { pointer-events: none; }
   </div>
 </div>
 
+<!-- Podcast channels (podcasts.js): the channel page, the "add a channel" box and the question box -->
+<div id="pc-page-layer" class="hidden dyn-colours" role="dialog" aria-modal="true" aria-labelledby="pc-page-title">
+  <div id="pc-page">
+    <div class="pc-page-top">
+      <button type="button" id="pc-page-back" class="sp-icon-btn" aria-label="Back"><svg class="ico"><use href="#i-chev-left"/></svg></button>
+      <div id="pc-page-icon" class="pc-icon pc-icon-small"></div>
+      <h1 id="pc-page-title"></h1>
+      <button type="button" id="pc-page-more" class="sp-icon-btn" aria-label="Podcast options" title="Podcast options"><svg class="ico"><use href="#sp-more"/></svg></button>
+    </div>
+    <div id="pc-page-list" class="pc-eps"></div>
+  </div>
+</div>
+
+<!-- Podcast channel options menu (bottom sheet) -->
+<div id="pc-menu-layer" class="sm-layer dyn-colours hidden" role="dialog" aria-modal="true" aria-label="Podcast options">
+  <div id="pc-menu-scrim" class="sm-scrim"></div>
+  <div id="pc-menu-body" class="sm-body">
+    <div class="sm-drag"><div class="sm-grip"></div></div>
+    <div class="sm-head">
+      <div id="pc-menu-icon" class="sm-cover"></div>
+      <div class="sm-head-text">
+        <div id="pc-menu-title" class="sm-title"></div>
+        <div class="sm-artist">Podcast options &middot; Hold option for details</div>
+      </div>
+    </div>
+    <div class="sm-list">
+      <button type="button" id="pc-page-check" class="sm-row pc-menu-opt" data-pc-opt="check">
+        <svg class="ico"><use href="#i-refresh"/></svg>
+        <span class="sm-row-label">Check for new videos</span>
+      </button>
+      <label class="sm-row sd-switch pc-menu-opt" data-pc-opt="notify" for="pc-page-notify">
+        <svg class="ico"><use href="#i-headphones"/></svg>
+        <span class="sm-row-label">Notify me of new videos</span>
+        <input type="checkbox" id="pc-page-notify">
+      </label>
+      <label class="sm-row sd-switch pc-menu-opt" data-pc-opt="auto" for="pc-page-auto">
+        <svg class="ico"><use href="#i-download"/></svg>
+        <span class="sm-row-label">Download new videos automatically</span>
+        <input type="checkbox" id="pc-page-auto">
+      </label>
+      <label class="sm-row sd-switch pc-menu-opt" id="pc-page-wifi-row" data-pc-opt="wifi" for="pc-page-wifi">
+        <svg class="ico"><use href="#i-link"/></svg>
+        <span class="sm-row-label">Only on Wi-Fi</span>
+        <input type="checkbox" id="pc-page-wifi">
+      </label>
+      <div class="sm-row pc-menu-opt pc-menu-select-row" data-pc-opt="keep">
+        <svg class="ico"><use href="#i-hourglass"/></svg>
+        <span class="sm-row-label">Keep latest episodes</span>
+        <select id="pc-page-keep" aria-label="Keep the latest episodes" class="pc-menu-select">
+          <option value="0">All</option>
+          <option value="3">3</option>
+          <option value="5">5</option>
+          <option value="10">10</option>
+          <option value="20">20</option>
+        </select>
+      </div>
+      <div id="pc-page-storage-row" class="sm-row pc-menu-opt pc-menu-storage-row" data-pc-opt="delall">
+        <svg class="ico"><use href="#i-trash"/></svg>
+        <div class="sm-row-label pc-storage-text">
+          <span>Delete all downloads</span>
+          <small id="pc-page-storage"></small>
+        </div>
+        <button type="button" id="pc-page-delall" class="pc-btn-ghost">Delete all</button>
+      </div>
+      <button type="button" id="pc-page-remove" class="sm-row danger pc-menu-opt" data-pc-opt="remove">
+        <svg class="ico"><use href="#i-trash"/></svg>
+        <span class="sm-row-label">Remove channel</span>
+      </button>
+    </div>
+    <button type="button" id="pc-menu-close" class="sm-close">Close</button>
+  </div>
+</div>
+
+<!-- Feature description dialog (shown on long-press) -->
+<div id="pc-help-layer" class="pc-dialog-layer hidden dyn-colours" role="dialog" aria-modal="true" aria-labelledby="pc-help-title">
+  <div class="pc-dialog-box">
+    <h3 id="pc-help-title"></h3>
+    <p id="pc-help-desc" class="pc-dialog-sub"></p>
+    <div class="pc-dialog-actions">
+      <button type="button" id="pc-help-ok" class="pc-btn-main">Got it</button>
+    </div>
+  </div>
+</div>
+
+<div id="pc-add-layer" class="pc-dialog-layer hidden dyn-colours" role="dialog" aria-modal="true" aria-labelledby="pc-add-title">
+  <div class="pc-dialog-box">
+    <h3 id="pc-add-title">Add a podcast channel</h3>
+    <p class="pc-dialog-sub">Paste a YouTube channel link or its @name.</p>
+    <input type="text" id="pc-add-input" placeholder="youtube.com/@channel" aria-label="Channel link or @name" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div id="pc-add-status" class="pc-dialog-status" aria-live="polite"></div>
+    <div class="pc-dialog-actions">
+      <button type="button" id="pc-add-cancel" class="pc-btn-ghost">Cancel</button>
+      <button type="button" id="pc-add-ok" class="pc-btn-main">Add</button>
+    </div>
+  </div>
+</div>
+
+<div id="pc-confirm-layer" class="pc-dialog-layer hidden dyn-colours" role="alertdialog" aria-modal="true" aria-labelledby="pc-confirm-title">
+  <div class="pc-dialog-box">
+    <h3 id="pc-confirm-title"></h3>
+    <p id="pc-confirm-text" class="pc-dialog-sub"></p>
+    <div id="pc-confirm-actions" class="pc-dialog-actions pc-dialog-stack"></div>
+  </div>
+</div>
+
 <script src="splash.js"></script>
 <style>
 /* ---- Playlist download flow — Spotify playlist page style ------------- */
@@ -4284,6 +4578,7 @@ body.settings-open #srch-input { pointer-events: none; }
 <script src="playlist-editor.js"></script>
 <script src="song-search.js"></script>
 <script src="song-download.js"></script>
+<script src="download-queue.js"></script>
 <script src="moon-phase.js"></script>
 <script src="moon-theme.js"></script>
 <script src="whats-new.js"></script>
@@ -4292,5 +4587,6 @@ body.settings-open #srch-input { pointer-events: none; }
 <script src="song-backup.js"></script>
 <script src="app-update.js"></script>
 <script src="dock-order.js"></script>
+<script src="podcasts.js"></script>
 </body>
 </html>

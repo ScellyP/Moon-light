@@ -100,15 +100,19 @@ check('checkAndShow fetches whats-new.txt, renders Markdown once, and persists s
   assert.strictEqual(w1.WhatsNew.isOpen(), true);
   assert.strictEqual(layer.classList.contains('hidden'), false);
   assert.strictEqual(versionEl.textContent, 'v1.19.08');
-  assert.strictEqual(listEl.children.length, 2); // h5 + ul
-  assert.strictEqual(listEl.children[0].tag, 'h5');
-  assert.strictEqual(listEl.children[1].tag, 'ul');
-  assert.strictEqual(listEl.children[1].children.length, 2);
-  assert.strictEqual(store[WN.SEEN_KEY], 'v1.19.08');
+  assert.strictEqual(listEl.children.length, 3); // h4 (What's New) + h5 + ul
+  assert.strictEqual(listEl.children[0].tag, 'h4');
+  assert.strictEqual(listEl.children[1].tag, 'h5');
+  assert.strictEqual(listEl.children[2].tag, 'ul');
+  assert.strictEqual(listEl.children[2].children.length, 2);
+  assert.strictEqual(store[WN.SEEN_KEY], undefined); // marked seen only after user closes
   assert.strictEqual(fetchCalls.length, 1);
 
+  // User closes dialog
+  w1.WhatsNew.close();
+  assert.strictEqual(store[WN.SEEN_KEY], 'v1.19.08');
+
   // Second launch on same version does not fetch or show again
-  layer.classList.add('hidden');
   const w2 = runSession();
   const shown2 = await w2.WhatsNew.checkAndShow();
   assert.strictEqual(shown2, false);

@@ -386,7 +386,7 @@ check('"Play when Bluetooth connects" really gates the auto-start', () => {
 check('the settings group is small enough for settings.txt (features blob limit 8192)', () => {
   const t = launch({ saved: null, bluetooth: false });
   t.app.setSetting('coverTint', false);   // forces a save
-  assert.ok(JSON.stringify(t.savedPrefs().features.appSettings).length < 200);
+  assert.ok(JSON.stringify(t.savedPrefs().features.appSettings).length < 260);
 });
 
 /* ------------------------------------------------------------------ the YouTube account row (moved here from the Download tab) */

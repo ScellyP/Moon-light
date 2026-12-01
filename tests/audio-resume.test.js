@@ -155,7 +155,7 @@ check('the position is written while a song plays and when it pauses', () => {
 });
 
 check('MainActivity reports the running song before it announces the native player', () => {
-  const kt = fs.readFileSync(path.join(__dirname, '../app/src/main/java/com/scell/moonlight/MainActivity.kt'), 'utf8');
+  const kt = fs.readFileSync(path.join(__dirname, '../app/src/main/java/com/scell/moonlight/MainActivity.kt'), 'utf8').replace(/\r\n/g, '\n');
   const a = kt.indexOf('syncNativePlaybackState()\n                callPage("onNativeAudioReady")');
   assert.ok(a > 0, 'syncNativePlaybackState() must come right before callPage("onNativeAudioReady")');
   assert.ok(kt.indexOf('syncNativePlaybackState()\n                    callPage("onNativeAudioReady")') > 0, 'the same order when the page finishes loading after the player connected');

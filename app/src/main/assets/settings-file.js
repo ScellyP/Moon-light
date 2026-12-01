@@ -37,6 +37,19 @@
   var LAST_CHAPTER_LS_PREFIX = 'novelReader_lastChapter_';
   var LAST_CHAPTER_FILE_PREFIX = 'lastChapter.';
 
+  // The Podcast channels switch also has its own line, "podcasts.enabled = true/false". It lives inside
+  // audio.features too, but that whole line is skipped on reading once it passes its size limit.
+  var AUDIO_PREFS_KEY = 'novelReader_audioPrefs';
+  var PODCAST_LINE = 'podcasts.enabled';
+
+  // true / false, or undefined when nothing is saved yet.
+  function podcastsSaved() {
+    try {
+      var v = JSON.parse(rawGet.call(localStorage, AUDIO_PREFS_KEY)).features.appSettings.podcastsEnabled;
+      return typeof v === 'boolean' ? v : undefined;
+    } catch (e) { return undefined; }
+  }
+
   // Novel names can contain '=' or odd characters; keep each line parseable.
   function escName(n) {
     return String(n).replace(/%/g, '%25').replace(/=/g, '%3D').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
@@ -76,6 +89,8 @@
       var v = rawGet.call(localStorage, lsKey);
       if (v !== null && v !== undefined) lines.push(STRING_KEYS[lsKey] + ' = ' + JSON.stringify(v));
     });
+    var podcasts = podcastsSaved();
+    if (podcasts !== undefined) lines.push(PODCAST_LINE + ' = ' + podcasts);
     var chapterLines = [];
     for (var i = 0; i < localStorage.length; i++) {
       var k = localStorage.key(i);
@@ -157,6 +172,7 @@
     var objs = {};   // prefix -> {field: value}
     var strs = {};   // name -> string
     var lasts = {};  // novel name -> chapter file name
+    var podcasts;    // the podcasts.enabled line
     var lines = text.split(/\r?\n/);
     if (lines.length > MAX_LINES) lines.length = MAX_LINES;
     lines.forEach(function (line) {
@@ -166,6 +182,10 @@
       if (eq < 1) return;
       var key = line.slice(0, eq).trim();
       var val = parseValue(line.slice(eq + 1));
+      if (key === PODCAST_LINE) {
+        if (isBool(val)) podcasts = val;
+        return;
+      }
       if (key.indexOf(LAST_CHAPTER_FILE_PREFIX) === 0) {
         var novel = unescName(key.slice(LAST_CHAPTER_FILE_PREFIX.length));
         if (isName(novel) && isName(val)) lasts[novel] = val;
@@ -196,6 +216,16 @@
       var next = JSON.stringify(merged);
       if (next !== JSON.stringify(current)) { rawSet.call(localStorage, lsKey, next); changed = true; }
     });
+    // Applied after audio.features, so this line wins over the copy inside it.
+    if (podcasts !== undefined && podcastsSaved() !== podcasts) {
+      var prefs = {};
+      try { prefs = JSON.parse(rawGet.call(localStorage, AUDIO_PREFS_KEY) || '{}') || {}; } catch (e) { prefs = {}; }
+      prefs.features = prefs.features || {};
+      prefs.features.appSettings = prefs.features.appSettings || {};
+      prefs.features.appSettings.podcastsEnabled = podcasts;
+      rawSet.call(localStorage, AUDIO_PREFS_KEY, JSON.stringify(prefs));
+      changed = true;
+    }
     Object.keys(STRING_KEYS).forEach(function (lsKey) {
       var name = STRING_KEYS[lsKey];
       if (!Object.prototype.hasOwnProperty.call(strs, name)) return;
@@ -235,8 +265,13 @@
 
   // Watch writes to the tracked keys; everything else is left alone.
   Storage.prototype.setItem = function (key, value) {
+    var watched = this === window.localStorage && key === AUDIO_PREFS_KEY;
+    var before = watched ? podcastsSaved() : undefined;
     rawSet.apply(this, arguments);
-    if (this === window.localStorage && isTracked(key)) scheduleSave();
+    if (this !== window.localStorage || !isTracked(key)) return;
+    // Switching podcasts on or off is written at once, so closing the app straight away cannot lose it.
+    if (watched && before !== undefined && podcastsSaved() !== before) { clearTimeout(saveTimer); save(); }
+    else scheduleSave();
   };
   Storage.prototype.removeItem = function (key) {
     rawRemove.apply(this, arguments);

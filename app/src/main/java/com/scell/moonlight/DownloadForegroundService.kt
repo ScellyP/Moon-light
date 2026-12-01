@@ -41,6 +41,7 @@ data class DownloadNotifState(
     val etaSeconds: Long = -1L,
     val downloaded: String = "",
     val totalSize: String = "",
+    val isPodcast: Boolean = false,      // every running download is a podcast episode (Podcasts.kt)
 )
 
 /**
@@ -262,11 +263,17 @@ class DownloadForegroundService : Service() {
             if (!state.active || isActiveCheck?.invoke() != true) return
             ensureChannels(context)
             val intent = Intent(context, DownloadForegroundService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startPending = true
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startPending = true
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (e: Exception) {
+                // Android 12+ may refuse to start a foreground service from the background (a download started by
+                // a notification button). The download still runs; it just has no notification of its own.
+                startPending = false
             }
         }
 
@@ -396,6 +403,8 @@ class DownloadForegroundService : Service() {
                 state.isPlaylist && state.playlistTitle.isNotBlank() ->
                     "Downloading \u201c${state.playlistTitle}\u201d"
                 state.isPlaylist -> "Downloading playlist"
+                state.isPodcast && state.activeCount > 1 -> "Downloading ${state.activeCount} podcasts"
+                state.isPodcast -> "Downloading podcast"
                 state.activeCount > 1 -> "Downloading ${state.activeCount} songs"
                 else -> "Downloading song"
             }

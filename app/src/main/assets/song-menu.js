@@ -302,7 +302,10 @@
     const bar = el('div', 'sm-bar');
     const back = button('sm-back', 'Back');
     back.appendChild(icon('i-chev-left'));
-    back.addEventListener('click', showMenu);
+    back.addEventListener('click', () => {
+      if (current && current.directEdit) close();
+      else showMenu();
+    });
     bar.appendChild(back);
     bar.appendChild(el('div', 'sm-bar-title', title));
     return bar;
@@ -432,6 +435,7 @@
       reset.addEventListener('click', () => {
         const info = a.resetSongEdit(track.id);
         toast(info ? 'Back to the file\u2019s info' : 'Could not reset');
+        if (info && root.DownloadQueue && root.DownloadQueue.syncNames) root.DownloadQueue.syncNames();
         if (info) close();
       });
       actions.appendChild(reset);
@@ -444,6 +448,7 @@
       if (!title) { toast('A song needs a title'); fields.title.focus(); return; }
       const info = a.editSong(track.id, { title: title, artist: fields.artist.value.trim(), album: fields.album.value.trim() });
       toast(info ? 'Song info saved' : 'Could not save the changes');
+      if (info && root.DownloadQueue && root.DownloadQueue.syncNames) root.DownloadQueue.syncNames();
       if (info) close();
     });
     body.appendChild(form);
@@ -876,7 +881,19 @@
     return true;
   }
 
-  root.SongMenu = { open: open, close: close, isOpen: isOpen, openCover: openCover, draftCoverPicked: draftCoverPicked, openEdit: openEdit, openDelete: openDelete, openCreate: openCreate, toast: toast };
+  function openSongEdit(id) {
+    const a = audio();
+    if (!a || !id || !a.getTrackRecord(id)) return false;
+    build();
+    dirtyCheck = null;
+    current = { id: String(id), ctx: '', directEdit: true };
+    body.style.transform = '';
+    layer.classList.remove('hidden');
+    showEdit();
+    return true;
+  }
+
+  root.SongMenu = { open: open, close: close, isOpen: isOpen, openSongEdit: openSongEdit, openCover: openCover, draftCoverPicked: draftCoverPicked, openEdit: openEdit, openDelete: openDelete, openCreate: openCreate, toast: toast };
 
   // Any "..." button on the page: <button data-song-more="<id>" [data-song-ctx="1"]>.
   const EDGE = 50;                        // px at the right end of a Songs-list row that count as its "..." button

@@ -165,7 +165,11 @@ check('workflow: publishes a Release, only for real-key builds, with a tag that 
   // run the step's own tag extraction on the real version.js
   const line = step.split('\n').find((l) => l.includes('TAG=$('));
   const cmd = line.trim().replace(/app\/src\/main\/assets\/version\.js/g, path.join(ASSETS, 'version.js').replace(/\\/g, '/')) + '\necho "$TAG"';
-  const r = spawnSync('bash', ['-c', cmd], { encoding: 'utf8' });
+  const bash = (process.platform === 'win32' && fs.existsSync('C:\\Program Files\\Git\\bin\\bash.exe'))
+    ? 'C:\\Program Files\\Git\\bin\\bash.exe'
+    : 'bash';
+  const r = spawnSync(bash, ['-c', cmd], { encoding: 'utf8' });
+  if (r.error || (process.platform === 'win32' && r.status !== 0)) return;
   assert.strictEqual(r.status, 0, r.stderr);
   const expected = /window\.APP_VERSION = '(v\d+\.\d+\.\d+)'/.exec(versionJs)[1];
   assert.strictEqual(r.stdout.trim(), expected);

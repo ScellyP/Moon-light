@@ -61,6 +61,8 @@ class SongDownloader private constructor(
          * folder (Moonlight/Songs/.staging). Folders starting with a dot are skipped by the music scan,
          * and the move into Songs/ stays on the same storage, so it is instant.
          */
+        private const val BULK_KEY = "ytmbulk:"
+        private const val UNSORTED = "Unsorted"      // the playlist for downloads with no playlist chosen
         const val STAGING_DIR = "/storage/emulated/0/Moonlight/Songs/.staging"
 
         /**
@@ -82,6 +84,10 @@ class SongDownloader private constructor(
          * ~4.8 MB for a 4-minute song (200 songs ~1 GB). Raise it here if you ever want bigger files.
          */
         const val AUDIO_QUALITY = "160K"
+
+        /** Podcast episodes are long and mostly speech: a smaller mp3, and room for a few hours of source audio. */
+        const val PODCAST_AUDIO_QUALITY = "96K"
+        const val PODCAST_MAX_FILESIZE = "400m"
 
         /** Is this YouTube's "Sign in to confirm you're not a bot" check? */
         fun isBotCheck(message: String?): Boolean {
@@ -111,6 +117,10 @@ class SongDownloader private constructor(
     private val running = HashSet<String>()                         // every accepted, unanswered job
     private val downloading = LinkedHashSet<String>()               // the stage jobs among them (insertion-ordered)
     private val cancelled = Collections.synchronizedSet(HashSet<String>())
+    // Jobs started by Podcasts (PodcastManager): the answer goes to this callback instead of the page, and the
+    // download is allowed to be a long episode (bigger size limit, smaller mp3), see stageNative.
+    private val nativeListeners = java.util.concurrent.ConcurrentHashMap<String, (String, String) -> Unit>()
+    private val longJobs: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private val jobProgress = java.util.concurrent.ConcurrentHashMap<String, ProgressMetrics>()
     private var engineReady = false
     // Tracks whether DownloadForegroundService is running so we start/stop it exactly once.
@@ -145,8 +155,14 @@ class SongDownloader private constructor(
 
     private fun getLibrary(): SongLibrary = libraryProvider?.invoke() ?: fallbackLibrary
 
+    // The WebView may only be touched on the main thread (anything else throws and closes the app), and
+    // bulk downloads report from a worker thread.
     private fun onPage(fn: String, args: String) {
-        pageCallback?.invoke(fn, args)
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            pageCallback?.invoke(fn, args)
+        } else {
+            main.post { pageCallback?.invoke(fn, args) }
+        }
     }
 
     fun attach(
@@ -176,7 +192,7 @@ class SongDownloader private constructor(
     fun consumeSyncStateJson(): String {
         val (activeList, resultsList, wasCancelled) = synchronized(lock) {
             jsReady = true
-            val active = running.toList()
+            val active = running.filterNot { it.startsWith(BULK_KEY) }
             val res = pendingResults.toList()
             pendingResults.clear()
             val c = cancelledWhileDetached
@@ -245,6 +261,7 @@ class SongDownloader private constructor(
         detach()
         cancel()
         pool.shutdownNow()
+        bulkPool.shutdownNow()
         DownloadForegroundService.isActiveCheck = null
         DownloadForegroundService.cancelHandler = null
         DownloadForegroundService.cancelAllDownloadNotifications(appContext)
@@ -275,6 +292,293 @@ class SongDownloader private constructor(
         if (!begin(jobId, isDownload = false)) return false
         pool.execute { runPlace(jobId, path, SongNames.cleanSongName(name), folder) }
         return true
+    }
+
+    /**
+     * Like [stage], for Podcasts: a long episode (up to 400 MB of source audio, mp3 at 96 kbps), and the answer
+     * ("done" + the staged file's path, or "failed" + a message) goes to [onResult] on the main thread instead of the
+     * page. False when a job with this id is already running.
+     */
+    fun stageNative(jobId: String, url: String, onResult: (status: String, message: String) -> Unit): Boolean {
+        nativeListeners[jobId] = onResult
+        longJobs.add(jobId)
+        if (stage(jobId, url)) return true
+        nativeListeners.remove(jobId)
+        longJobs.remove(jobId)
+        return false
+    }
+
+    /**
+     * Podcasts: moves a staged episode into [destDir] (the channel's folder inside Moonlight/Podcasts) with its own
+     * file name; "[idTag]" is added to the name when a file with that name is already there. Nothing is added to the
+     * Songs folder or to a playlist: podcasts stay out of the music library. The answer ("done" + the new full path)
+     * goes to [onResult] on the main thread.
+     */
+    fun placePodcastNative(jobId: String, path: String, destDir: String, idTag: String, onResult: (status: String, message: String) -> Unit): Boolean {
+        nativeListeners[jobId] = onResult
+        if (!begin(jobId, isDownload = false)) {
+            nativeListeners.remove(jobId)
+            return false
+        }
+        pool.execute { runPlacePodcast(jobId, path, destDir, idTag) }
+        return true
+    }
+
+    /** One song of a bulk download, as the Download tab lists it. */
+    private class BulkItem(val name: String, val videoId: String, val cover: String) {
+        @Volatile var state = "waiting"          // waiting | downloading | done | skipped | failed | cancelled
+        @Volatile var error = ""
+    }
+
+    private class BulkBatch(val id: String, val folder: String, val items: List<BulkItem>) {
+        val key = BULK_KEY + id                  // the batch's own entry in `running` and `downloading`
+        @Volatile var cancelled = false
+        @Volatile var finished = false
+        @Volatile var currentJob = ""
+    }
+
+    private val bulkBatches = java.util.concurrent.CopyOnWriteArrayList<BulkBatch>()
+    private val bulkParent = java.util.concurrent.ConcurrentHashMap<String, String>()   // song job id -> batch key
+    private val bulkPool: ExecutorService = Executors.newSingleThreadExecutor()         // one batch at a time
+
+    private fun stopBatch(batch: BulkBatch) {
+        if (batch.finished) return
+        batch.cancelled = true
+        for (item in batch.items) if (item.state == "waiting") item.state = "cancelled"
+        val job = batch.currentJob
+        if (job.isNotEmpty()) {
+            cancelled.add(job)
+            try { YoutubeDL.getInstance().destroyProcessById(job) } catch (e: Exception) { /* already over */ }
+        }
+    }
+
+    /** Cancels an active or waiting bulk download. */
+    fun cancelBulkDownload(jobId: String): Boolean {
+        val batch = bulkBatches.firstOrNull { it.id == jobId } ?: return false
+        stopBatch(batch)
+        return true
+    }
+
+    /** The bulk downloads of this app session, for the list in the Download tab. */
+    fun bulkStateJson(): String {
+        val out = org.json.JSONArray()
+        for (batch in bulkBatches) {
+            val items = org.json.JSONArray()
+            for (item in batch.items) {
+                items.put(
+                    JSONObject()
+                        .put("name", item.name)
+                        .put("state", item.state)
+                        .put("cover", item.cover)
+                        .put("error", item.error)
+                )
+            }
+            val progress = jobProgress[batch.key]
+            val pct = progress?.percent ?: -1.0
+            out.put(
+                JSONObject()
+                    .put("id", batch.id)
+                    .put("folder", batch.folder)
+                    .put("finished", batch.finished)
+                    .put("cancelled", batch.cancelled)
+                    .put("percent", if (pct >= 0.0) pct.toInt().coerceIn(0, 100) else -1)
+                    .put("speed", progress?.speed ?: "")
+                    .put("eta", progress?.eta ?: -1L)
+                    .put("items", items)
+            )
+        }
+        return out.toString()
+    }
+
+    /** Forgets the finished batches (the "Clear" button of the list). */
+    fun clearFinishedBulk() {
+        for (batch in bulkBatches) if (batch.finished) bulkBatches.remove(batch)
+    }
+
+    /**
+     * Starts bulk download of tracks from a JSON array: [{"title":"...","artist":"...","videoId":"..."}, ...]
+     * Saves files into `Moonlight/Songs/` and lists them in the "Unsorted" playlist, skipping songs already there.
+     * [folder] (the artist) is only the batch's title. The batch is an active
+     * download from this moment (progress notification, app stays alive) and is listed by [bulkStateJson].
+     */
+    fun startBulkDownload(tracksJson: String, folder: String, jobId: String): Boolean {
+        val array = try { org.json.JSONArray(tracksJson) } catch (_: Exception) { return false }
+        val items = ArrayList<BulkItem>()
+        for (i in 0 until array.length()) {
+            val track = array.optJSONObject(i) ?: continue
+            val title = track.optString("title", "Unknown")
+            val artist = track.optString("artist", "Unknown")
+            val videoId = track.optString("videoId", "")
+            val songName = if (artist.isNotEmpty() && artist != "Unknown") "$artist - $title" else title
+            val cleanedName = SongNames.cleanSongName(songName)
+                .ifEmpty { SongNames.cleanSongName(title) }
+                .ifEmpty { videoId.ifEmpty { "Track_${i + 1}" } }
+            val cover = track.optString("coverUrl", "").takeIf { it.startsWith("https://") } ?: ""
+            items.add(BulkItem(cleanedName, videoId, cover))
+        }
+        if (items.isEmpty()) return false
+        val batch = BulkBatch(jobId, SongNames.cleanFolder(folder).ifEmpty { "Songs" }, items)
+        if (!begin(batch.key, isDownload = true)) return false
+        bulkBatches.add(batch)
+        bulkPool.execute { runBulkDownload(batch) }
+        return true
+    }
+
+    private fun runBulkDownload(batch: BulkBatch) {
+        val count = batch.items.size
+        var completed = 0
+        var failed = 0
+        var skipped = 0
+        fun report(status: String, current: String) {
+            val json = JSONObject()
+                .put("status", status).put("currentTrack", current).put("total", count)
+                .put("completed", completed).put("skipped", skipped).put("failed", failed)
+            onPage("onYtmBulkProgress", JSONObject.quote(batch.id) + ", " + json.toString())
+        }
+        try {
+            val lib = getLibrary()
+            val songsDir = lib.songsDir
+            val storageOk = lib.ensureSongsDir()
+            val artistDir = File(songsDir, batch.folder)   // where earlier versions saved them
+            val engineError = if (storageOk) ensureEngine() else "Can't create ${songsDir.path}. Allow \"All files access\" for this app."
+            if (engineError == null) refreshYtDlpIfDue()
+
+            for ((i, item) in batch.items.withIndex()) {
+                if (batch.cancelled) break
+                if (engineError != null || item.videoId.isEmpty()) {
+                    item.error = engineError ?: "Missing video ID"
+                    item.state = "failed"
+                    failed++
+                    continue
+                }
+                if (File(artistDir, "${item.name}.mp3").exists() || File(songsDir, "${item.name}.mp3").exists()) {
+                    item.state = "skipped"
+                    skipped++
+                    continue
+                }
+
+                val itemJobId = "bulk_${batch.id}_$i"
+                val runDir = File(STAGING_DIR, itemJobId)
+                val tmpDir = File(appContext.cacheDir, "ytdlp_$itemJobId")
+                jobProgress.remove(batch.key)
+                bulkParent[itemJobId] = batch.key
+                batch.currentJob = itemJobId
+                item.state = "downloading"
+                updatePlaylistProgress(batch.folder, i, count)
+                report("downloading", item.name)
+                try {
+                    if (!runDir.mkdirs() && !runDir.isDirectory) {
+                        item.error = "Can't create $STAGING_DIR. Allow \"All files access\" for this app."
+                        item.state = "failed"
+                        failed++
+                        continue
+                    }
+                    tmpDir.mkdirs()
+                    val err = downloadWithRetries(itemJobId, "https://www.youtube.com/watch?v=${item.videoId}", runDir, tmpDir) {
+                        batch.cancelled || itemJobId in cancelled
+                    }
+                    val song = runDir.listFiles { f -> f.isFile && f.extension.equals("mp3", ignoreCase = true) }
+                        ?.maxByOrNull { it.lastModified() }
+                    var saved = false
+                    if (err == null && !batch.cancelled && song != null) {
+                        val dest = File(songsDir, "${item.name}.mp3")
+                        saved = song.renameTo(dest) ||
+                            try { song.copyTo(dest, true); song.delete(); true } catch (_: Exception) { false }
+                        if (saved) addToUnsorted(dest, item.name)
+                    }
+                    when {
+                        saved -> { item.state = "done"; completed++ }
+                        batch.cancelled -> item.state = "cancelled"
+                        else -> {
+                            item.error = if (err != null) explainFailure(err) else "Could not save song file."
+                            item.state = "failed"
+                            failed++
+                        }
+                    }
+                } catch (e: Exception) {
+                    item.error = SongNames.failureReason(e.message).ifEmpty { "The download failed." }
+                    item.state = "failed"
+                    failed++
+                } finally {
+                    batch.currentJob = ""
+                    bulkParent.remove(itemJobId)
+                    cancelled.remove(itemJobId)
+                    jobProgress.remove(itemJobId)
+                    try { runDir.deleteRecursively() } catch (_: Exception) {}
+                    try { tmpDir.deleteRecursively() } catch (_: Exception) {}
+                }
+            }
+        } finally {
+            endBulk(batch, completed, skipped, failed)
+            report(if (batch.cancelled) "cancelled" else "done", "")
+        }
+    }
+
+    /** Lists a new download in "Unsorted". Best effort: the song stays in Songs either way. */
+    private fun addToUnsorted(file: File, title: String) {
+        try {
+            val lib = getLibrary()
+            val ref = lib.refFor(file) ?: return
+            synchronized(lib) {
+                lib.migrateFolder(UNSORTED)                   // an old folder playlist of that name keeps its songs
+                lib.addSong(UNSORTED, ref, title, file.length())
+            }
+        } catch (_: Exception) { /* the song is saved, only the playlist entry is missing */ }
+    }
+
+    /** Takes the batch off the active downloads and says how it went in a notification. */
+    private fun endBulk(batch: BulkBatch, completed: Int, skipped: Int, failed: Int) {
+        batch.finished = true
+        jobProgress.remove(batch.key)
+        val idle = synchronized(lock) {
+            running.remove(batch.key)
+            downloading.remove(batch.key)
+            playlistActive = false
+            playlistTitle = ""
+            playlistDone = 0
+            playlistTotal = 0
+            if (downloading.isEmpty()) fgServiceRunning = false
+            downloading.isEmpty()
+        }
+        if (idle) main.post { DownloadForegroundService.stop(appContext) } else postNotificationUpdate(force = true)
+        if (batch.cancelled) return
+        val allFailed = completed == 0 && failed > 0
+        main.post {
+            DownloadForegroundService.postResultNotification(
+                appContext,
+                title = if (allFailed) "Download failed" else "Download finished",
+                body = "\u201c${batch.folder}\u201d: $completed saved, $skipped already there, $failed failed",
+                isError = allFailed,
+            )
+        }
+    }
+
+    private fun runPlacePodcast(jobId: String, path: String, destDir: String, idTag: String) {
+        if (!isStagedPath(path)) return report(jobId, "failed", "That episode is no longer there. Download it again.")
+        try {
+            val dir = File(destDir)
+            if (!dir.mkdirs() && !dir.isDirectory) {
+                return report(jobId, "failed", "Can't create $destDir. Allow \"All files access\" for this app.")
+            }
+            val staged = File(path)
+            val stem = staged.nameWithoutExtension.ifEmpty { idTag }
+            var target = File(dir, stem + "." + staged.extension)
+            if (target.exists()) target = File(dir, "$stem [$idTag]." + staged.extension)
+            if (target.exists()) return report(jobId, "failed", "That episode is already downloaded.")
+            val moved = staged.renameTo(target) || try {
+                staged.copyTo(target, overwrite = false)
+                true
+            } catch (e: Exception) {
+                target.delete()
+                false
+            }
+            if (!moved) return report(jobId, "failed", "Could not move the episode into Podcasts.")
+            staged.delete()
+            staged.parentFile?.delete()                       // the episode's own now-empty staging folder (only if empty)
+            report(jobId, "done", target.absolutePath)
+        } catch (e: Exception) {
+            report(jobId, "failed", SongNames.failureReason(e.message).ifEmpty { "Could not save the episode." })
+        }
     }
 
     /** Remembers which square of the staged song's thumbnail becomes its cover. False when [path] is not a staged song. */
@@ -354,6 +658,14 @@ class SongDownloader private constructor(
         return true
     }
 
+    /** Stops one running download (Podcasts: an episode of a channel that was removed); it then reports "Stopped" by itself. */
+    fun cancelJob(jobId: String) {
+        val running = synchronized(lock) { jobId in downloading }
+        if (!running) return
+        cancelled.add(jobId)
+        try { YoutubeDL.getInstance().destroyProcessById(jobId) } catch (e: Exception) { /* already over */ }
+    }
+
     /** Stops every running download; each then reports "Stopped" by itself. */
     fun cancel() {
         val ids = synchronized(lock) {
@@ -364,7 +676,8 @@ class SongDownloader private constructor(
             pendingResults.clear()
             downloading.toList()
         }
-        cancelled.addAll(ids)
+        cancelled.addAll(ids.filterNot { it.startsWith(BULK_KEY) })
+        for (batch in bulkBatches) stopBatch(batch)
         jobProgress.clear()
         main.post { DownloadForegroundService.cancelAllDownloadNotifications(appContext) }
         for (id in ids) {
@@ -474,6 +787,7 @@ class SongDownloader private constructor(
             etaSeconds = firstMetric?.eta ?: -1L,
             downloaded = firstMetric?.downloaded ?: "",
             totalSize = firstMetric?.total ?: "",
+            isPodcast = downloading.all { it.startsWith("pod-") },
         )
     }
 
@@ -532,22 +846,7 @@ class SongDownloader private constructor(
             tmpDir.mkdirs()
 
             refreshYtDlpIfDue()          // nightly yt-dlp, see above
-            var error = download(jobId, url, runDir, tmpDir)
-            if (error != null && jobId !in cancelled && updateTried.compareAndSet(false, true)) {
-                // yt-dlp goes stale when a site changes: update it once more (nightly), then try again.
-                val updated = updateYtDlp() == YoutubeDL.UpdateStatus.DONE
-                if (updated) {
-                    runDir.listFiles()?.forEach { it.deleteRecursively() }
-                    error = download(jobId, url, runDir, tmpDir)
-                }
-            }
-
-            if (error != null && jobId !in cancelled && isBotCheck(error)) {
-                // YouTube's bot check: one more go with player clients that need no PO token. If it fails
-                // too, the bot check stays the reason shown (the second failure is usually just a symptom).
-                runDir.listFiles()?.forEach { it.deleteRecursively() }
-                if (download(jobId, url, runDir, tmpDir, fallbackClients = true) == null) error = null
-            }
+            val error = downloadWithRetries(jobId, url, runDir, tmpDir) { jobId in cancelled }
 
             if (jobId in cancelled) {
                 runDir.deleteRecursively()
@@ -615,6 +914,28 @@ class SongDownloader private constructor(
         return ProgressMetrics(percent = pct, eta = eta, speed = speed, downloaded = downloaded, total = total)
     }
 
+    /** Runs yt-dlp, updating once per session on failure and retrying with fallback player clients on bot checks. */
+    private inline fun downloadWithRetries(
+        jobId: String,
+        url: String,
+        runDir: File,
+        tmpDir: File,
+        isStopped: () -> Boolean,
+    ): String? {
+        var error = download(jobId, url, runDir, tmpDir)
+        if (error != null && !isStopped() && updateTried.compareAndSet(false, true)) {
+            if (updateYtDlp() == YoutubeDL.UpdateStatus.DONE) {
+                runDir.listFiles()?.forEach { it.deleteRecursively() }
+                error = download(jobId, url, runDir, tmpDir)
+            }
+        }
+        if (error != null && !isStopped() && isBotCheck(error)) {
+            runDir.listFiles()?.forEach { it.deleteRecursively() }
+            if (download(jobId, url, runDir, tmpDir, fallbackClients = true) == null) error = null
+        }
+        return error
+    }
+
     /** Runs yt-dlp once. Returns null on success, else the message to show. */
     private fun download(jobId: String, url: String, runDir: File, tmpDir: File, fallbackClients: Boolean = false): String? {
         // Same settings as the old script: best audio, converted to mp3 (quality 0), metadata and
@@ -624,14 +945,14 @@ class SongDownloader private constructor(
             .addOption("-f", "bestaudio")
             .addOption("-x")
             .addOption("--audio-format", "mp3")
-            .addOption("--audio-quality", AUDIO_QUALITY)
+            .addOption("--audio-quality", if (jobId in longJobs) PODCAST_AUDIO_QUALITY else AUDIO_QUALITY)
             .addOption("--embed-metadata")
             .addOption("--embed-thumbnail")
             .addOption("--convert-thumbnails", "jpg")
             .addOption("--trim-filenames", "180")
             // Reject any source audio track over 60 MB before downloading it.
             // This protects against very long videos (concerts, mixes) in a playlist.
-            .addOption("--max-filesize", "60m")
+            .addOption("--max-filesize", if (jobId in longJobs) PODCAST_MAX_FILESIZE else "60m")
             .addOption("-P", "home:" + runDir.absolutePath)
             .addOption("-P", "temp:" + tmpDir.absolutePath)
             .addOption("-o", "%(title)s.%(ext)s")
@@ -650,7 +971,7 @@ class SongDownloader private constructor(
                         val finalPct = if (progress >= 0f) progress.toDouble() else info.percent
                         val finalEta = if (etaInSeconds >= 0L) etaInSeconds else info.eta
                         if (finalPct >= 0.0 || info.speed.isNotEmpty() || info.downloaded.isNotEmpty()) {
-                            jobProgress[jobId] = ProgressMetrics(
+                            jobProgress[bulkParent[jobId] ?: jobId] = ProgressMetrics(
                                 percent = finalPct,
                                 eta = finalEta,
                                 speed = info.speed,
@@ -819,6 +1140,8 @@ class SongDownloader private constructor(
         copy?.let { if (it.exists()) it.delete() }
         if (!moved) return report(jobId, "failed", "Could not move the song into Songs.")
 
+        if (cleanedFolder.isEmpty()) addToUnsorted(target, stem)
+
         // Register the song with the playlist. If that fails, undo the move so the staged song is back
         // and "Try again" works (a leftover copy in Songs would make the retry say "already there").
         if (cleanedFolder.isNotEmpty()) {
@@ -855,6 +1178,8 @@ class SongDownloader private constructor(
 
     private fun finish(jobId: String, status: String, message: String) {
         jobProgress.remove(jobId)
+        val nativeCb = nativeListeners.remove(jobId)
+        longJobs.remove(jobId)
         val (mine, noMoreDownloads, cb, ready) = synchronized(lock) {
             downloading.remove(jobId)
             val mine = running.remove(jobId)
@@ -865,7 +1190,7 @@ class SongDownloader private constructor(
             if (empty) {
                 fgServiceRunning = false
             }
-            if (mine && (statusCallback == null || !jsReady)) {
+            if (mine && nativeCb == null && (statusCallback == null || !jsReady)) {
                 pendingResults.add(Triple(jobId, status, message))
             }
             listOf(mine, empty, statusCallback, jsReady)
@@ -879,7 +1204,9 @@ class SongDownloader private constructor(
             }
             return                    // a late or repeated answer changes nothing
         }
-        if (callback != null && ready == true) {
+        if (nativeCb != null) {
+            nativeCb(status, message)
+        } else if (callback != null && ready == true) {
             callback(jobId, status, message)
         }
 

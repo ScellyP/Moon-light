@@ -35,7 +35,12 @@
   }
 
   // rows: [{ name, title, count }] in the order the player lists them.
-  function planHome(rows) {
+  // With more than this many playlists of your own, Home leaves out "All songs" (it stays on the Songs tab).
+  const HIDE_ALL_ABOVE = 8;
+
+  function planHome(allRows) {
+    const own = allRows.filter((row) => MADE_FOR_YOU.indexOf(row.name) === -1).length;
+    const rows = own > HIDE_ALL_ABOVE ? allRows.filter((row) => row.name !== 'all') : allRows;
     return {
       tiles: rows.slice(0, QUICK_TILE_COUNT),
       made: MADE_FOR_YOU.map((name) => rows.find((row) => row.name === name)).filter(Boolean),
@@ -1132,9 +1137,12 @@
   /** Draw an image into a rectangle, cropping like CSS object-fit: cover. */
   function drawImageCover(image, ctx, x, y, width, height) {
     const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
-    const drawWidth = image.naturalWidth * scale;
-    const drawHeight = image.naturalHeight * scale;
-    ctx.drawImage(image, x + (width - drawWidth) / 2, y + (height - drawHeight) / 2, drawWidth, drawHeight);
+    // Crop in the SOURCE picture, so nothing spills over the rectangle: a wide picture drawn larger than its
+    // tile would paint over the tile next to it.
+    const cropWidth = width / scale;
+    const cropHeight = height / scale;
+    ctx.drawImage(image, (image.naturalWidth - cropWidth) / 2, (image.naturalHeight - cropHeight) / 2, cropWidth, cropHeight,
+      x, y, width, height);
   }
 
   /** Resolves to a JPEG data: URL, or '' if no image could be loaded. */
@@ -1501,7 +1509,7 @@
      was played from (a playlist, Search, the queue), so a song played inside a playlist is its own row. The
      first RECENT_FIRST rows show, "Show more" opens up to RECENT_MAX. Tapping a row plays that song through
      the same flow as a Search result (NovelAudio.playTrack), which also moves it to the top of the history. */
-  const RECENT_FIRST = 8;
+  const RECENT_FIRST = 3;
   const RECENT_MAX = 30;
   let recentExpanded = false;
   let recentSignature = '';
