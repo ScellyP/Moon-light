@@ -66,6 +66,7 @@
   function closeSorter() {
     endDrag();
     if (!sorter) return;
+    root.clearTimeout(settle);
     sorter.remove();
     sorter = null;
     box.classList.remove('dlq-sorting');
@@ -85,7 +86,12 @@
     head.appendChild(done);
     sorter.appendChild(head);
     var strip = node('div', 'dlq-strip');
-    targets.forEach(function (t) {
+    total = targets.length;
+    var copies = total > 1 ? 2 * Math.max(2, Math.ceil(6 / total)) + 1 : 1;
+    first = total * Math.floor(copies / 2);            // where the middle copy starts
+    var looped = [];
+    for (var c = 0; c < copies; c++) looped = looped.concat(targets);
+    looped.forEach(function (t, position) {
       var card = node('div', 'dlq-card');
       card.setAttribute('data-key', t.key);
       card.setAttribute('data-title', t.name);
@@ -95,21 +101,48 @@
       else art.appendChild(icon('i-moon-music'));
       card.appendChild(art);
       card.appendChild(node('span', 'dlq-card-name', t.name));
-      card.addEventListener('click', function () { show(targets.indexOf(t)); });   // a side card: bring it to the middle
+      card.addEventListener('click', function () { show(position); });            // a side card: bring it to the middle
       strip.appendChild(card);
     });
     sorter.appendChild(strip);
-    // Dots like a slideshow; a plain "3 / 20" once there are too many to fit.
-    var dots = node('div', 'dlq-dots');
-    sorter.appendChild(dots);
-    strip.addEventListener('scroll', function () { mark(Math.round(strip.scrollLeft / STEP)); }, { passive: true });
-    document.body.appendChild(sorter);
+    strip.addEventListener('scroll', function () {
+      mark(Math.round(strip.scrollLeft / STEP));
+      root.clearTimeout(settle);
+      settle = root.setTimeout(recentre, 160);
+    }, { passive: true });
+    // Inside the player panel, so it has the same theme and cover colours as the page. A swipe here turns the
+    // carousel only: it must not reach the panel's tab swipe.
+    ['touchstart', 'touchmove', 'pointerdown'].forEach(function (type) {
+      sorter.addEventListener(type, function (e) { e.stopPropagation(); }, { passive: true });
+    });
+    (document.getElementById('audio-panel') || document.body).appendChild(sorter);
     box.classList.add('dlq-sorting');
-    mark(0);
+    jump(first);
   }
 
   var STEP = 168;          // card width + gap (index.html .dlq-card / .dlq-strip)
   var current = 0;
+  var total = 0;           // how many playlists there are (the strip repeats them)
+  var first = 0;
+  var settle = 0;
+
+  // Moves without any animation.
+  function jump(index) {
+    var strip = sorter.querySelector('.dlq-strip');
+    sorter.classList.add('jump');
+    mark(index);
+    strip.style.scrollBehavior = 'auto';
+    strip.scrollLeft = current * STEP;
+    void strip.offsetWidth;
+    strip.style.scrollBehavior = '';
+    sorter.classList.remove('jump');
+  }
+
+  // Once the carousel rests outside the middle copy, step back into it: the same playlists are on screen.
+  function recentre() {
+    if (!sorter || total < 2) return;
+    if (current < first || current >= first + total) jump(first + (current % total));
+  }
 
   // The middle card faces front, the ones beside it are turned away.
   function mark(index) {
@@ -120,10 +153,6 @@
     Array.prototype.forEach.call(cards, function (card, i) {
       card.setAttribute('data-side', i < current ? 'left' : i > current ? 'right' : 'middle');
     });
-    var dots = sorter.querySelector('.dlq-dots');
-    if (cards.length > 12) { dots.textContent = (current + 1) + ' / ' + cards.length; return; }
-    while (dots.children.length < cards.length) dots.appendChild(node('i'));
-    Array.prototype.forEach.call(dots.children, function (dot, i) { dot.className = i === current ? 'on' : ''; });
   }
 
   function show(index) {
