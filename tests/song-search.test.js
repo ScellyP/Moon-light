@@ -465,6 +465,20 @@ check('clearing search cancels pending ytmSearch callback so late results do not
   assert.strictEqual(p.body.attrs['data-state'], 'empty');
 });
 
+check('bulk progress callback rescans without showing white popup toast', () => {
+  const p = makePage();
+  const toasts = [];
+  let rescans = 0;
+  p.sandbox.SongMenu = { toast: (msg) => toasts.push(msg) };
+  p.sandbox.NovelAudio.rescan = () => { rescans++; };
+
+  p.sandbox.onYtmBulkProgress('b1', JSON.stringify({ status: 'downloading', completed: 1, total: 2 }));
+  p.sandbox.onYtmBulkProgress('b1', JSON.stringify({ status: 'done', completed: 2, total: 2 }));
+
+  assert.strictEqual(rescans, 1);
+  assert.strictEqual(toasts.length, 0, 'no random white popup toast shown');
+});
+
 /* ---------------------------------------------------------------- the page structure */
 const body = HTML.slice(HTML.indexOf('<body'));
 

@@ -20,6 +20,7 @@ function makeNode(tag) {
     if (sel && sel[0] === '.') return n.classList.contains(sel.slice(1));
     return origMatches(sel);
   };
+  n.focus = n.focus || (() => {});
   n.remove = () => { if (n.parent) n.parent.removeChild(n); };
   n.cloneNode = (deep) => {
     const c = makeNode(n.tag);
@@ -51,10 +52,16 @@ function makeEnv(opts) {
   let cancelled = [];
   const added = [];
   const removed = [];
+  const created = [];
   const toasts = [];
   let rescans = 0;
   const tracks = o.tracks || [];
-  const playlists = o.playlists || [{ key: 'name:Unsorted', name: 'Unsorted' }, { key: 'name:Rock', name: 'Rock' }, { key: 'list:1', name: 'Chill' }];
+  const playlists = o.playlists || [
+    { key: 'name:Unsorted', name: 'Unsorted', count: 2 },
+    { key: 'name:Rock', name: 'Rock', count: 3 },
+    { key: 'name:Empty', name: 'Empty', count: 0 },
+    { key: 'list:1', name: 'Chill', count: 2 },
+  ];
   const membership = o.membership || {};
 
   const doc = {
@@ -90,8 +97,29 @@ function makeEnv(opts) {
       getTracks: () => tracks,
       getPlaylistTargets: () => playlists,
       getSongPlaylists: (id) => membership[id] || ['name:Unsorted'],
-      addSongToPlaylist: (key, id) => { added.push([key, id]); return true; },
-      removeSongFromPlaylist: (key, id) => { removed.push([key, id]); return true; },
+      addSongToPlaylist: (key, id) => {
+        added.push([key, id]);
+        const pl = playlists.find((p) => p.key === key);
+        if (pl) pl.count = (pl.count || 0) + 1;
+        return true;
+      },
+      removeSongFromPlaylist: (key, id) => {
+        removed.push([key, id]);
+        const pl = playlists.find((p) => p.key === key);
+        if (pl && pl.count > 0) pl.count -= 1;
+        return true;
+      },
+      createPlaylist: (name) => {
+        const trimmed = String(name || '').trim();
+        if (!trimmed) return { ok: false, error: 'empty' };
+        if (playlists.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) {
+          return { ok: false, error: 'taken' };
+        }
+        const entry = { key: 'name:' + trimmed, name: trimmed, count: 0 };
+        playlists.push(entry);
+        created.push(entry);
+        return { ok: true, key: entry.key, name: entry.name };
+      },
       rescan: () => { rescans++; },
     },
     SpotifyUI: {
@@ -109,13 +137,13 @@ function makeEnv(opts) {
   return {
     sandbox, doc, byId, setState, byClass,
     tick: () => { if (intervalFn) intervalFn(); },
-    added, removed, toasts, cancelled,
+    added, removed, created, toasts, cancelled, playlists,
     getCleared: () => cleared,
     getRescans: () => rescans,
   };
 }
 
-check('renders batches, updates Cancel to Clear in-place without rebuilding DOM, and shows failed error', () => {
+check('builds playlist carousel into downloader, hides empty playlists, updates Cancel to Clear in-place, and shows failed error', () => {
   const env = makeEnv({
     initialState: [{
       id: 'b1', folder: 'Queen', finished: false, cancelled: false, percent: 50, speed: '1MiB/s', eta: 10,
@@ -127,6 +155,18 @@ check('renders batches, updates Cancel to Clear in-place without rebuilding DOM,
   });
   const box = env.byId['dl-queue'];
   assert.strictEqual(box.hidden, false);
+  assert.strictEqual(env.byClass(box, 'dl-sp-cover-area').length, 0, 'legacy cover area removed');
+  assert.strictEqual(env.sandbox.DownloadQueue.isSorterOpen(), true, 'carousel is built into downloader');
+
+  const sorter = env.byClass(box, 'dlq-sorter')[0];
+  assert.ok(sorter, 'carousel mounted inside #dl-queue');
+  const keys = env.byClass(sorter, 'dlq-card').map((c) => c.getAttribute('data-key'));
+  assert.ok(keys.includes('name:Rock'), 'populated playlist included');
+  assert.ok(keys.includes('list:1'), 'populated custom playlist included');
+  assert.ok(keys.includes('__new__'), 'New playlist option included');
+  assert.ok(!keys.includes('name:Unsorted'), 'Unsorted excluded');
+  assert.ok(!keys.includes('name:Empty'), 'zero-song playlist excluded');
+
   const firstRow = env.byClass(box, 'dl-sp-song-row')[0];
   const btn = env.byClass(box, 'dl-sp-act-btn')[0];
   assert.strictEqual(btn.textContent, 'Cancel');
@@ -146,9 +186,10 @@ check('renders batches, updates Cancel to Clear in-place without rebuilding DOM,
   bubbleClick(btn);
   assert.strictEqual(env.getCleared(), 1);
   assert.strictEqual(box.hidden, true);
+  assert.strictEqual(env.sandbox.DownloadQueue.isSorterOpen(), false);
 });
 
-check('trackFor matches URL-encoded file:// paths and dragging sorts out of Unsorted', () => {
+check('trackFor matches URL-encoded file:// paths and dragging sorts out of Unsorted without white popups', () => {
   const trackId = '/storage/emulated/0/Moonlight/Songs/Queen - Bohemian Rhapsody.mp3';
   let dropTarget = null;
   const env = makeEnv({
@@ -166,31 +207,79 @@ check('trackFor matches URL-encoded file:// paths and dragging sorts out of Unso
   });
 
   const box = env.byId['dl-queue'];
-  const cover = env.byClass(box, 'dl-sp-cover')[0];
-  // Double-tap cover to open sorter
-  bubbleClick(cover);
-  bubbleClick(cover);
-  assert.strictEqual(env.sandbox.DownloadQueue.isSorterOpen(), true);
-  assert.ok(env.byId['sp-view-download'].classList.contains('dlq-sorting-view'));
-
-  const sorter = env.byClass(env.byId['audio-panel'], 'dlq-sorter')[0];
+  const sorter = env.byClass(box, 'dlq-sorter')[0];
   const rockCard = env.byClass(sorter, 'dlq-card').find((c) => c.getAttribute('data-key') === 'name:Rock');
-  assert.ok(rockCard, 'Rock playlist card rendered');
+  assert.ok(rockCard, 'Rock playlist card rendered directly in downloader');
   dropTarget = rockCard;
 
   const row = env.byClass(box, 'dl-sp-song-row')[0];
   // Simulate hold + pickUp + drop
   (row.listeners.pointerdown || []).forEach((fn) => fn({ clientX: 50, clientY: 300, pointerId: 7 }));
   env.sandbox.emitRoot('pointerup', { clientX: 150, clientY: 120, pointerId: 7 });
-  // Verify drop moved song to Rock and removed from Unsorted
+  // Verify drop moved song to Rock and removed from Unsorted, with no SongMenu white toast
   assert.ok(env.added.some((a) => a[0] === 'name:Rock' && a[1] === trackId), 'added to Rock');
   assert.ok(env.removed.some((r) => r[0] === 'name:Unsorted' && r[1] === trackId), 'removed from Unsorted');
   assert.strictEqual(row.getAttribute('data-sorted'), 'Rock');
-  assert.ok(env.toasts.some((t) => t === 'Moved to Rock'));
+  assert.strictEqual(env.toasts.length, 0, 'no white SongMenu toast shown');
+});
 
-  env.sandbox.DownloadQueue.closeSorter();
-  assert.strictEqual(env.sandbox.DownloadQueue.isSorterOpen(), false);
-  assert.ok(!env.byId['sp-view-download'].classList.contains('dlq-sorting-view'));
+check('New playlist card supports drag-and-drop creation, song assignment, and tap-to-open dialog', () => {
+  const trackId = '/storage/emulated/0/Moonlight/Songs/Queen - Killer Queen.mp3';
+  let dropTarget = null;
+  const env = makeEnv({
+    tracks: [{
+      id: trackId,
+      path: 'file:///storage/emulated/0/Moonlight/Songs/Queen%20-%20Killer%20Queen.mp3',
+      ref: 'Songs/Queen - Killer Queen.mp3',
+      title: 'Killer Queen',
+    }],
+    elementFromPoint: () => dropTarget,
+    initialState: [{
+      id: 'b3', folder: 'Queen', finished: true, cancelled: false, percent: -1, speed: '', eta: -1,
+      items: [{ name: 'Queen - Killer Queen', state: 'done', cover: '', error: '' }],
+    }],
+  });
+
+  const box = env.byId['dl-queue'];
+  const sorter = env.byClass(box, 'dlq-sorter')[0];
+  const newCard = env.byClass(sorter, 'dlq-card').find((c) => c.getAttribute('data-key') === '__new__');
+  assert.ok(newCard, 'New playlist card rendered');
+  dropTarget = newCard;
+
+  const row = env.byClass(box, 'dl-sp-song-row')[0];
+  (row.listeners.pointerdown || []).forEach((fn) => fn({ clientX: 50, clientY: 300, pointerId: 11 }));
+  env.sandbox.emitRoot('pointerup', { clientX: 150, clientY: 120, pointerId: 11 });
+
+  const layer = env.byClass(env.doc.body, 'pc-dialog-layer')[0];
+  assert.ok(layer && !layer.classList.contains('hidden'), 'New playlist modal opened for dropped song');
+
+  const input = findAll(layer, (c) => c.tag === 'input')[0];
+  const createBtn = env.byClass(layer, 'pc-btn-main')[0];
+  const statusEl = env.byClass(layer, 'pc-dialog-status')[0];
+
+  // Empty name shows validation message
+  input.value = '   ';
+  bubbleClick(createBtn);
+  assert.ok(/Enter a playlist name/.test(statusEl.textContent));
+
+  // Valid name creates playlist, assigns dropped song, removes from Unsorted, and updates carousel
+  input.value = 'Workout';
+  bubbleClick(createBtn);
+  assert.ok(layer.classList.contains('hidden'), 'modal closed after create');
+  assert.ok(env.created.some((p) => p.name === 'Workout'));
+  assert.ok(env.added.some((a) => a[0] === 'name:Workout' && a[1] === trackId));
+  assert.ok(env.removed.some((r) => r[0] === 'name:Unsorted' && r[1] === trackId));
+  assert.strictEqual(row.getAttribute('data-sorted'), 'Workout');
+  const updatedCards = env.byClass(env.byClass(box, 'dlq-sorter')[0], 'dlq-card');
+  assert.ok(updatedCards.some((c) => c.getAttribute('data-key') === 'name:Workout'), 'new playlist appears in carousel');
+  assert.strictEqual(env.toasts.length, 0);
+
+  // Tapping New playlist card opens dialog cleanly and closeNewPlaylist dismisses it
+  const latestNewCard = updatedCards.find((c) => c.getAttribute('data-key') === '__new__');
+  bubbleClick(latestNewCard);
+  assert.strictEqual(layer.classList.contains('hidden'), false);
+  assert.strictEqual(env.sandbox.DownloadQueue.closeNewPlaylist(), true);
+  assert.strictEqual(layer.classList.contains('hidden'), true);
 });
 
 check('skipped song not in Unsorted is added to target playlist without removing from Unsorted', () => {
@@ -211,11 +300,7 @@ check('skipped song not in Unsorted is added to target playlist without removing
   });
 
   const box = env.byId['dl-queue'];
-  const cover = env.byClass(box, 'dl-sp-cover')[0];
-  bubbleClick(cover);
-  bubbleClick(cover);
-
-  const sorter = env.byClass(env.byId['audio-panel'], 'dlq-sorter')[0];
+  const sorter = env.byClass(box, 'dlq-sorter')[0];
   const chillCard = env.byClass(sorter, 'dlq-card').find((c) => c.getAttribute('data-key') === 'list:1');
   dropTarget = chillCard;
 

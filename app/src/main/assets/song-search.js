@@ -1523,15 +1523,7 @@
   root.onYtmBulkProgress = function (jobId, progressJson) {
     try {
       const prog = typeof progressJson === 'string' ? JSON.parse(progressJson) : progressJson;
-      if (prog.status === 'downloading') {
-        const text = 'Downloading (' + (prog.completed + prog.skipped) + ' / ' + prog.total + '): ' + (prog.currentTrack || '');
-        showToast(text);
-      } else if (prog.status === 'done') {
-        showToast('Download complete: ' + prog.completed + ' downloaded, ' + prog.skipped + ' skipped, ' + prog.failed + ' failed.');
-      } else if (prog.status === 'cancelled') {
-        showToast('Bulk download cancelled.');
-      }
-      // New files: rescan so they show up in the library straight away.
+      // New files: rescan so they show up in the library straight away (progress lives in the Download tab & notification).
       if ((prog.status === 'done' || prog.status === 'cancelled') && prog.completed > 0 && root.NovelAudio && root.NovelAudio.rescan) root.NovelAudio.rescan();
     } catch (_) {}
   };

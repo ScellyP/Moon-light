@@ -2770,20 +2770,21 @@ input[type="range"]:disabled::-webkit-slider-runnable-track { background: var(--
 #dl-queue .dl-sp-cover { touch-action: manipulation; user-select: none; cursor: pointer; }
 .dlq-hint { margin-top: 6px; font: 400 12px/1.3 var(--font-ui); color: var(--sp-sub, var(--muted)); }
 #dl-queue.dlq-sorting .dl-sp-song-row[data-state="done"],
-#dl-queue.dlq-sorting .dl-sp-song-row[data-state="skipped"] { user-select: none; -webkit-touch-callout: none; outline: 1px solid color-mix(in srgb, var(--sp-accent, var(--accent)) 60%, transparent); cursor: grab; }
+#dl-queue.dlq-sorting .dl-sp-song-row[data-state="skipped"] { user-select: none; -webkit-touch-callout: none; outline: 1px solid color-mix(in srgb, var(--sp-accent, var(--accent)) 28%, transparent); cursor: grab; }
 #dl-queue .dl-sp-song-row.dlq-picked { opacity: .45; }
 #sp-view-download.dlq-sorting-view { touch-action: auto; }
-.dlq-sorter { position: absolute; z-index: 400; left: 0; right: 0; top: 0; padding: calc(var(--status-bar-height, 0px) + 36px) 0 12px; background: linear-gradient(180deg, var(--sp-cur) 0, transparent 62vh), var(--sp-bg); color: var(--text); box-shadow: 0 10px 24px rgba(0,0,0,.3); }
-.dlq-sorter-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px 10px; font: 600 13px/1.35 var(--font-ui); }
-.dlq-sorter-done { flex: none; padding: 7px 16px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--text) 35%, transparent); background: none; color: var(--text); font: 700 12.5px/1 var(--font-ui); }
-.dlq-strip { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; scrollbar-width: none; padding: 8px calc(50% - 104px); }
+.dlq-sorter { position: sticky; top: 0; z-index: 20; margin: 0 -20px 14px; padding: 6px 0 10px; background: color-mix(in srgb, var(--sp-bg) 94%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); color: var(--text); }
+.dlq-sorter-head { display: flex; align-items: center; justify-content: center; text-align: center; gap: 12px; padding: 0 16px 6px; font: 600 12.5px/1.35 var(--font-ui); color: var(--sp-sub, var(--muted)); }
+.dlq-strip { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; scrollbar-width: none; padding: 6px calc(50% - 76px); }
 .dlq-strip::-webkit-scrollbar { display: none; }
-.dlq-card { flex: none; width: 208px; scroll-snap-align: center; text-align: center; }
-.dlq-card-art { width: 208px; height: 208px; overflow: hidden; border-radius: 10px; display: flex; align-items: center; justify-content: center; background-color: color-mix(in srgb, var(--text) 10%, transparent); background-position: center; background-size: cover; background-repeat: no-repeat; transition: transform .25s, opacity .25s; }
+.dlq-card { flex: none; width: 152px; scroll-snap-align: center; text-align: center; cursor: pointer; }
+.dlq-card-art { width: 152px; height: 152px; overflow: hidden; border-radius: 10px; display: flex; align-items: center; justify-content: center; background-color: color-mix(in srgb, var(--text) 10%, transparent); background-position: center; background-size: cover; background-repeat: no-repeat; transition: transform .25s, opacity .25s; }
+.dlq-card-art.dlq-card-art-new { background-color: transparent; border: 1.5px dashed color-mix(in srgb, var(--text) 40%, transparent); box-sizing: border-box; }
 .dlq-card[data-side="left"] .dlq-card-art { transform: perspective(500px) rotateY(32deg) scale(.82); opacity: .75; }
 .dlq-card[data-side="right"] .dlq-card-art { transform: perspective(500px) rotateY(-32deg) scale(.82); opacity: .75; }
 .dlq-sorter.jump .dlq-card-art { transition: none; }
-.dlq-card-art .ico { width: 48px; height: 48px; opacity: .5; }
+.dlq-card-art .ico { width: 42px; height: 42px; opacity: .55; }
+.dlq-card-art.dlq-card-art-new .ico { width: 38px; height: 38px; opacity: .8; }
 .dlq-card.over .dlq-card-art { opacity: 1; box-shadow: inset 0 0 0 3px var(--sp-accent, var(--accent)); }
 .dlq-card-name { display: block; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 13px/1.3 var(--font-ui); }
 .dlq-ghost, .dlq-toast { position: fixed; z-index: 410; pointer-events: none; box-shadow: 0 6px 20px rgba(0,0,0,.4); }

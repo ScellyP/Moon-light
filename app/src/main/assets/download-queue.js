@@ -12,17 +12,19 @@
   var last = '';
   var shape = '';
   var views = [];     // per batch: the parts of its page that change
+  var batchesBox = null;
 
-  /* ---- Sorting: double tap a batch's cover, then hold a song and drag it onto a playlist ------- */
+  /* ---- Built-in sorting carousel: hold a song and drag it onto a playlist (or "+ New playlist") ------- */
 
   var UNSORTED = 'name:Unsorted';
-  var sorter = null;       // the playlist carousel while it is open
+  var NEW_PLAYLIST = '__new__';
+  var sorter = null;       // the built-in playlist carousel inside #dl-queue
+  var carouselSig = '';
   var drag = null;         // { name, row, ghost, over, id, x, y }
   var pending = [];        // drops waiting for the library to know the new file: { name, key, title, tries }
+  var newPlDialog = null;  // { layer, input, status, songName }
 
   function toast(text) {
-    var ui = root.SongMenu;
-    if (ui && ui.toast) { ui.toast(text); return; }
     var n = node('div', 'dlq-toast', text);
     document.body.appendChild(n);
     root.setTimeout(function () { n.remove(); }, 2200);
@@ -79,16 +81,19 @@
       if (inUnsorted) audio.removeSongFromPlaylist(UNSORTED, track.id);
     }
     markSortedRows(job.name, job.title);
-    toast('Moved to ' + job.title);
+    syncCarousel(true);
     return true;
   }
 
   function assign(name, key, title) {
+    if (key === NEW_PLAYLIST) {
+      openNewPlaylist(name);
+      return;
+    }
     var job = { name: name, key: key, title: title, tries: 30 };
     if (place(job)) return;
     pending = pending.filter(function (p) { return p.name !== name; });
     pending.push(job);
-    toast('Will move to ' + title + ' in a moment');
     if (root.NovelAudio && root.NovelAudio.rescan) root.NovelAudio.rescan();
   }
 
@@ -106,49 +111,165 @@
     return (box.closest && box.closest('.sp-view')) || document.getElementById('sp-view-download');
   }
 
-  function closeSorter() {
+  function closeNewPlaylist() {
+    if (!newPlDialog || !newPlDialog.open) return false;
+    newPlDialog.layer.classList.add('hidden');
+    newPlDialog.open = false;
+    newPlDialog.songName = null;
+    return true;
+  }
+
+  function ensureNewPlaylistDialog() {
+    if (newPlDialog) return newPlDialog;
+    var layer = node('div', 'pc-dialog-layer hidden dyn-colours');
+    layer.id = 'dlq-newpl-layer';
+    layer.setAttribute('role', 'dialog');
+    layer.setAttribute('aria-modal', 'true');
+    layer.setAttribute('aria-labelledby', 'dlq-newpl-title');
+
+    var dbox = node('div', 'pc-dialog-box');
+    var title = node('h3', '', 'New playlist');
+    title.id = 'dlq-newpl-title';
+    var sub = node('p', 'pc-dialog-sub', 'Enter a name for the new playlist.');
+    var input = node('input', '');
+    input.type = 'text';
+    input.maxLength = 60;
+    input.placeholder = 'Playlist name';
+    input.setAttribute('aria-label', 'Playlist name');
+    input.setAttribute('enterkeyhint', 'done');
+    var status = node('div', 'pc-dialog-status', '');
+    var actions = node('div', 'pc-dialog-actions');
+    var cancelBtn = node('button', 'pc-btn-ghost', 'Cancel');
+    cancelBtn.type = 'button';
+    var okBtn = node('button', 'pc-btn-main', 'Create');
+    okBtn.type = 'button';
+
+    actions.appendChild(cancelBtn);
+    actions.appendChild(okBtn);
+    dbox.appendChild(title);
+    dbox.appendChild(sub);
+    dbox.appendChild(input);
+    dbox.appendChild(status);
+    dbox.appendChild(actions);
+    layer.appendChild(dbox);
+    document.body.appendChild(layer);
+    if (root.SpotifyUI && root.SpotifyUI.syncTint) root.SpotifyUI.syncTint();
+
+    function submit() {
+      var audio = root.NovelAudio;
+      if (!audio || !audio.createPlaylist) { closeNewPlaylist(); return; }
+      var res = audio.createPlaylist(input.value, '');
+      if (!res || !res.ok) {
+        status.className = 'pc-dialog-status error';
+        status.textContent = res && res.error === 'taken'
+          ? 'A playlist with that name already exists.'
+          : 'Enter a playlist name.';
+        input.focus();
+        return;
+      }
+      var songName = newPlDialog.songName;
+      closeNewPlaylist();
+      if (songName) assign(songName, res.key, res.name);
+      syncCarousel(true);
+    }
+
+    cancelBtn.addEventListener('click', closeNewPlaylist);
+    okBtn.addEventListener('click', submit);
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    layer.addEventListener('click', function (e) { if (e.target === layer) closeNewPlaylist(); });
+
+    newPlDialog = { layer: layer, title: title, sub: sub, input: input, status: status, open: false, songName: null };
+    return newPlDialog;
+  }
+
+  function openNewPlaylist(songName) {
+    var d = ensureNewPlaylistDialog();
+    d.songName = songName || null;
+    d.title.textContent = songName ? 'Move to new playlist' : 'New playlist';
+    d.sub.textContent = songName ? 'Create a playlist for “' + songName + '”.' : 'Enter a name for the new playlist.';
+    d.input.value = '';
+    d.status.className = 'pc-dialog-status';
+    d.status.textContent = '';
+    d.open = true;
+    d.layer.classList.remove('hidden');
+    try { d.input.focus({ preventScroll: true }); } catch (_) {}
+  }
+
+  function hideCarousel() {
     endDrag();
-    if (!sorter) return;
-    root.clearTimeout(settle);
-    sorter.remove();
-    sorter = null;
+    if (sorter) {
+      root.clearTimeout(settle);
+      sorter.remove();
+      sorter = null;
+      carouselSig = '';
+    }
     box.classList.remove('dlq-sorting');
-    box.style.paddingTop = '';
     var dv = dlViewEl();
     if (dv && dv.classList) dv.classList.remove('dlq-sorting-view');
   }
 
-  function openSorter() {
-    closeSorter();
+  function carouselTargets() {
     var audio = root.NovelAudio;
-    if (!audio || !audio.getPlaylistTargets) return;
-    var targets = audio.getPlaylistTargets().filter(function (t) { return t.key !== UNSORTED; });
+    if (!audio || !audio.getPlaylistTargets) return [];
+    // Hide Unsorted and playlists that have 0 songs; always include "+ New playlist".
+    var list = audio.getPlaylistTargets().filter(function (t) {
+      return t.key !== UNSORTED && t.count > 0;
+    });
+    return list.concat([{ key: NEW_PLAYLIST, name: 'New playlist', isNew: true }]);
+  }
+
+  function syncCarousel(force) {
+    if (box.hidden || drag) return;
+    var items = carouselTargets();
+    var sig = items.map(function (t) {
+      if (t.isNew) return t.key;
+      var coverName = t.key.indexOf('list:') === 0 ? '@list:' + t.key.slice(5) : t.name;
+      var cover = root.SpotifyUI && root.SpotifyUI.getCover ? root.SpotifyUI.getCover(coverName) : '';
+      return t.key + ':' + t.name + ':' + (cover ? cover.length : 0);
+    }).join('|');
+    if (!force && sorter && sig === carouselSig) return;
+    carouselSig = sig;
+
+    var prevKey = null;
+    if (sorter) {
+      var prevCards = sorter.querySelectorAll('.dlq-card');
+      if (prevCards[current]) prevKey = prevCards[current].getAttribute('data-key');
+      root.clearTimeout(settle);
+      sorter.remove();
+      sorter = null;
+    }
+
     sorter = node('div', 'dlq-sorter');
     var head = node('div', 'dlq-sorter-head');
-    head.appendChild(node('span', '', targets.length ? 'Swipe for playlists. Hold a song, then drag it onto one' : 'No playlists yet. Create one first.'));
-    var done = node('button', 'dlq-sorter-done', 'Done');
-    done.type = 'button';
-    done.addEventListener('click', closeSorter);
-    head.appendChild(done);
+    head.appendChild(node('span', '', items.length > 1
+      ? 'Swipe for playlists · Hold a song and drag it onto one'
+      : 'Tap + to create a playlist, or drag a song onto it'));
     sorter.appendChild(head);
     var strip = node('div', 'dlq-strip');
-    total = targets.length;
+    total = items.length;
     var copies = total > 1 ? 2 * Math.max(2, Math.ceil(6 / total)) + 1 : 1;
     first = total * Math.floor(copies / 2);            // where the middle copy starts
     var looped = [];
-    for (var c = 0; c < copies; c++) looped = looped.concat(targets);
+    for (var c = 0; c < copies; c++) looped = looped.concat(items);
     looped.forEach(function (t, position) {
-      var card = node('div', 'dlq-card');
+      var card = node('div', 'dlq-card' + (t.isNew ? ' dlq-card-new' : ''));
       card.setAttribute('data-key', t.key);
       card.setAttribute('data-title', t.name);
-      var coverName = t.key.indexOf('list:') === 0 ? '@list:' + t.key.slice(5) : t.name;
-      var cover = root.SpotifyUI && root.SpotifyUI.getCover ? root.SpotifyUI.getCover(coverName) : '';
-      var art = node('div', 'dlq-card-art');
-      if (cover) art.style.backgroundImage = 'url("' + cover + '")';
-      else art.appendChild(icon('i-moon-music'));
+      var art = node('div', 'dlq-card-art' + (t.isNew ? ' dlq-card-art-new' : ''));
+      if (t.isNew) {
+        art.appendChild(icon('i-plus'));
+      } else {
+        var coverName = t.key.indexOf('list:') === 0 ? '@list:' + t.key.slice(5) : t.name;
+        var cover = root.SpotifyUI && root.SpotifyUI.getCover ? root.SpotifyUI.getCover(coverName) : '';
+        if (cover) art.style.backgroundImage = 'url("' + cover + '")';
+        else art.appendChild(icon('i-moon-music'));
+      }
       card.appendChild(art);
       card.appendChild(node('span', 'dlq-card-name', t.name));
-      card.addEventListener('click', function () { show(position); });            // a side card: bring it to the middle
+      card.addEventListener('click', function () {
+        if (t.isNew) openNewPlaylist(null);
+        else show(position);
+      });
       strip.appendChild(card);
     });
     sorter.appendChild(strip);
@@ -157,25 +278,25 @@
       root.clearTimeout(settle);
       settle = root.setTimeout(recentre, 160);
     }, { passive: true });
-    // Inside the player panel, so it has the same theme and cover colours as the page. A swipe here turns the
-    // carousel only: it must not reach the panel's tab swipe.
+    // Swiping inside the carousel turns playlists only: it must not trigger the panel's tab swipe.
     ['touchstart', 'touchmove', 'pointerdown'].forEach(function (type) {
       sorter.addEventListener(type, function (e) { e.stopPropagation(); }, { passive: true });
     });
-    (document.getElementById('audio-panel') || document.body).appendChild(sorter);
+    box.insertBefore(sorter, box.firstChild);
     box.classList.add('dlq-sorting');
     var dv = dlViewEl();
     if (dv && dv.classList) dv.classList.add('dlq-sorting-view');
-    if (sorter.getBoundingClientRect && box.parentElement && box.parentElement.getBoundingClientRect) {
-      var sRect = sorter.getBoundingClientRect();
-      var pRect = box.parentElement.getBoundingClientRect();
-      var clear = Math.max(0, Math.round(sRect.bottom - pRect.top + 8));
-      if (clear > 0) box.style.paddingTop = clear + 'px';
+
+    var startAt = first;
+    if (prevKey) {
+      for (var j = 0; j < items.length; j++) {
+        if (items[j].key === prevKey) { startAt = first + j; break; }
+      }
     }
-    jump(first);
+    jump(startAt);
   }
 
-  var STEP = 216;          // card width + gap (index.html .dlq-card / .dlq-strip)
+  var STEP = 160;          // card width (152) + gap (8) (index.html .dlq-card / .dlq-strip)
   var current = 0;
   var total = 0;           // how many playlists there are (the strip repeats them)
   var first = 0;
@@ -183,7 +304,9 @@
 
   // Moves without any animation.
   function jump(index) {
+    if (!sorter) return;
     var strip = sorter.querySelector('.dlq-strip');
+    if (!strip) return;
     sorter.classList.add('jump');
     mark(index);
     strip.style.scrollBehavior = 'auto';
@@ -211,8 +334,10 @@
   }
 
   function show(index) {
+    if (!sorter) return;
+    var strip = sorter.querySelector('.dlq-strip');
     mark(index);
-    sorter.querySelector('.dlq-strip').scrollLeft = current * STEP;
+    if (strip) strip.scrollLeft = current * STEP;
   }
 
   function cardAt(x, y) {
@@ -286,8 +411,7 @@
       root.clearTimeout(hold.timer);
       hold = null;
     }
-    // The tab swipe must not start on a row while sorting; once picked up, the page must not scroll.
-    row.addEventListener('touchstart', function (e) { if (sorter) e.stopPropagation(); }, { passive: true });
+    // Once a row is picked up, the page must not scroll or swipe tabs; before pickup, normal swipes work.
     row.addEventListener('touchmove', function (e) {
       if (!drag) return;
       e.preventDefault();
@@ -342,14 +466,6 @@
     root.addEventListener('pointercancel', onPointerCancel);
   }
 
-  function onDoubleTap(element, action) {
-    var lastTap = 0;
-    element.addEventListener('click', function () {
-      var now = Date.now();
-      if (now - lastTap < 400) { lastTap = 0; action(); } else lastTap = now;
-    });
-  }
-
   function node(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -373,23 +489,24 @@
     return art;
   }
 
-  // The same page as a playlist download (buildPlDownloading in song-download.js).
+  function ensureBatchesBox() {
+    if (!batchesBox) {
+      batchesBox = node('div', 'dlq-batches');
+      box.appendChild(batchesBox);
+    }
+    return batchesBox;
+  }
+
+  // Batch pages without the old cover/icon placeholder (the playlist carousel sits built-in above them).
   function build(batches) {
-    box.replaceChildren();
+    var host = ensureBatchesBox();
+    host.replaceChildren();
     views = batches.map(function (batch) {
       var page = node('div', 'dl-sp-page');
-
-      var coverArea = node('div', 'dl-sp-cover-area');
-      var firstCover = batch.items.filter(function (x) { return x.cover; })[0];
-      var coverArt = artwork('dl-sp-cover', firstCover && firstCover.cover);
-      onDoubleTap(coverArt, openSorter);
-      coverArea.appendChild(coverArt);
-      page.appendChild(coverArea);
 
       var meta = node('div', 'dl-sp-meta');
       var heading = node('h2', 'dl-sp-title', batch.folder);
       meta.appendChild(heading);
-      meta.appendChild(node('div', 'dlq-hint', 'Double tap the cover to sort into playlists'));
       var subtitle = node('div', 'dl-sp-subtitle');
       meta.appendChild(subtitle);
       page.appendChild(meta);
@@ -437,7 +554,7 @@
         return { name: item.name, row: row, detail: detail, status: status, state: '', error: '', sortedTo: '' };
       });
       page.appendChild(list);
-      box.appendChild(page);
+      host.appendChild(page);
       return viewObj;
     });
   }
@@ -534,23 +651,26 @@
     });
     if (needsRescan && root.NovelAudio && root.NovelAudio.rescan) root.NovelAudio.rescan();
     box.hidden = !batches.length;
-    if (!batches.length) closeSorter();
+    if (batches.length) syncCarousel(false);
+    else hideCarousel();
   }
 
   function refresh() {
     try {
       var text = bridge.ytmBulkState();
-      if (text === last) return;
-      draw(JSON.parse(text));
-      last = text;
+      if (text !== last) {
+        draw(JSON.parse(text));
+        last = text;
+      } else if (!box.hidden) {
+        syncCarousel(false);
+      }
     } catch (e) { console.error('download list failed', e); }
   }
 
   var panel = document.getElementById('audio-panel');
   if (panel && typeof MutationObserver === 'function') {
     new MutationObserver(function () {
-      if (panel.getAttribute('data-view') !== 'download') closeSorter();
-      else refresh();
+      if (panel.getAttribute('data-view') === 'download') refresh();
     }).observe(panel, { attributes: true, attributeFilter: ['data-view'] });
   }
 
@@ -559,16 +679,13 @@
     if (document.hidden) return;
     refresh();
     retryPending();
-    // Another tab was opened: the carousel belongs to the Download tab only.
-    if (sorter && box.getBoundingClientRect) {
-      var area = box.getBoundingClientRect();
-      if (!area.width || area.right <= 1 || area.left >= root.innerWidth - 1) closeSorter();
-    }
   }, 1000);
 
   root.DownloadQueue = {
     refresh: refresh,
-    closeSorter: closeSorter,
+    syncCarousel: function () { syncCarousel(true); },
+    closeNewPlaylist: closeNewPlaylist,
+    isDragging: function () { return !!drag; },
     isSorterOpen: function () { return !!sorter; }
   };
 })(window);
