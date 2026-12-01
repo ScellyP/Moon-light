@@ -2161,6 +2161,9 @@
       }
       try { if (typeof b.discardStagedSongs === 'function') b.discardStagedSongs(); } catch (e) {}
     }
+    if (root.DownloadQueue && typeof root.DownloadQueue.clearFinished === 'function') {
+      if (root.DownloadQueue.clearFinished()) hadWork = true;
+    }
     render();
     if (!hadWork && root.SpotifyUI && typeof root.SpotifyUI.setView === 'function') {
       root.SpotifyUI.setView('library');

@@ -70,6 +70,39 @@
     });
   }
 
+  function batchAllMoved(v) {
+    if (!v.finished) return false;
+    var hasMoved = false;
+    for (var i = 0; i < v.rows.length; i++) {
+      var r = v.rows[i];
+      if (r.sortedTo) hasMoved = true;
+      if ((r.state === 'done' || r.state === 'skipped') && !r.sortedTo) return false;
+    }
+    return hasMoved;
+  }
+
+  var clearingAuto = false;
+  function autoClearIfAllMoved() {
+    if (clearingAuto) return false;
+    var finished = views.filter(function (v) { return v.finished; });
+    if (!finished.length || !finished.every(batchAllMoved)) return false;
+    clearingAuto = true;
+    try {
+      bridge.ytmClearBulk();
+      refresh();
+    } finally {
+      clearingAuto = false;
+    }
+    return true;
+  }
+
+  function clearFinished() {
+    if (!views.some(function (v) { return v.finished; })) return false;
+    bridge.ytmClearBulk();
+    refresh();
+    return true;
+  }
+
   // Into the chosen playlist and out of Unsorted. False while the library does not list the file yet.
   function place(job) {
     var track = trackFor(job.name);
@@ -81,7 +114,7 @@
       if (inUnsorted) audio.removeSongFromPlaylist(UNSORTED, track.id);
     }
     markSortedRows(job.name, job.title);
-    syncCarousel(true);
+    if (!autoClearIfAllMoved()) syncCarousel(true);
     return true;
   }
 
@@ -369,11 +402,17 @@
     updateDragPos(e.clientX, e.clientY);
   }
 
-  // A dragged song held near the left or right edge turns the carousel one playlist at a time.
+  // A dragged song held near the left or right edge turns the carousel one playlist at a time;
+  // holding near the top scrolls a long list back up toward the carousel.
   function edgeStep() {
     if (!drag || !sorter || drag.x === undefined) return;
     if (drag.x < 56) show(current - 1);
     else if (drag.x > root.innerWidth - 56) show(current + 1);
+    var dv = dlViewEl();
+    if (dv && dv.scrollTop > 0 && drag.y !== undefined && dv.getBoundingClientRect) {
+      var top = dv.getBoundingClientRect().top;
+      if (drag.y < top + 96) dv.scrollTop = Math.max(0, dv.scrollTop - 80);
+    }
   }
 
   function endDrag() {
@@ -516,9 +555,16 @@
       barWrap.appendChild(barFill);
       page.appendChild(barWrap);
 
-      var actions = node('div', 'dl-sp-action-bar');
-      var button = node('button', 'dl-secondary dl-sp-act-btn', batch.finished ? 'Clear' : 'Cancel');
-      button.type = 'button';
+      var actions = null;
+      var button = null;
+      if (!batch.finished) {
+        actions = node('div', 'dl-sp-action-bar');
+        button = node('button', 'dl-secondary dl-sp-act-btn', batch.cancelled ? 'Cancelling\u2026' : 'Cancel');
+        button.type = 'button';
+        button.disabled = !!batch.cancelled;
+        actions.appendChild(button);
+        page.appendChild(actions);
+      }
       var viewObj = {
         id: batch.id,
         finished: !!batch.finished,
@@ -526,16 +572,16 @@
         lastDone: 0,
         subtitle: subtitle,
         fill: barFill,
+        actions: actions,
         button: button,
         rows: []
       };
-      button.addEventListener('click', function () {
-        if (viewObj.finished) bridge.ytmClearBulk();
-        else bridge.ytmCancelBulkDownload(batch.id);
-        refresh();
-      });
-      actions.appendChild(button);
-      page.appendChild(actions);
+      if (button) {
+        button.addEventListener('click', function () {
+          bridge.ytmCancelBulkDownload(batch.id);
+          refresh();
+        });
+      }
 
       var list = node('div', 'dl-sp-song-list');
       viewObj.rows = batch.items.map(function (item) {
@@ -614,9 +660,15 @@
       var view = views[i];
       view.finished = !!batch.finished;
       view.cancelled = !!batch.cancelled;
-      if (view.button) {
-        view.button.textContent = batch.finished ? 'Clear' : (batch.cancelled ? 'Cancelling\u2026' : 'Cancel');
-        view.button.disabled = !batch.finished && !!batch.cancelled;
+      if (batch.finished) {
+        if (view.actions) {
+          view.actions.remove();
+          view.actions = null;
+          view.button = null;
+        }
+      } else if (view.button) {
+        view.button.textContent = batch.cancelled ? 'Cancelling\u2026' : 'Cancel';
+        view.button.disabled = !!batch.cancelled;
       }
       function count(state) { return batch.items.filter(function (x) { return x.state === state; }).length; }
       var done = count('done'), skipped = count('skipped'), failed = count('failed');
@@ -651,16 +703,20 @@
     });
     if (needsRescan && root.NovelAudio && root.NovelAudio.rescan) root.NovelAudio.rescan();
     box.hidden = !batches.length;
-    if (batches.length) syncCarousel(false);
-    else hideCarousel();
+    if (batches.length) {
+      if (autoClearIfAllMoved()) return;
+      syncCarousel(false);
+    } else {
+      hideCarousel();
+    }
   }
 
   function refresh() {
     try {
       var text = bridge.ytmBulkState();
       if (text !== last) {
-        draw(JSON.parse(text));
         last = text;
+        draw(JSON.parse(text));
       } else if (!box.hidden) {
         syncCarousel(false);
       }
@@ -684,6 +740,7 @@
   root.DownloadQueue = {
     refresh: refresh,
     syncCarousel: function () { syncCarousel(true); },
+    clearFinished: clearFinished,
     closeNewPlaylist: closeNewPlaylist,
     isDragging: function () { return !!drag; },
     isSorterOpen: function () { return !!sorter; }

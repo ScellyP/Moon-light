@@ -2762,7 +2762,7 @@ input[type="range"]:disabled::-webkit-slider-runnable-track { background: var(--
 /* A wizard: one step on screen at a time, each new step fades in where the last one was. */
 #sp-view-download { min-height: 100%; }
 /* Downloads from online search wear the playlist download screen's classes (.dl-sp-*). While they are listed, the
-   empty "paste a link" step makes way for them; Clear brings it back. */
+   empty "paste a link" step makes way for them; clearing or moving all songs brings it back. */
 #dl-queue { flex: none; width: 100%; }
 #dl-queue[hidden] { display: none; }
 #dl-queue .dl-sp-page + .dl-sp-page { margin-top: 28px; }
@@ -2773,7 +2773,7 @@ input[type="range"]:disabled::-webkit-slider-runnable-track { background: var(--
 #dl-queue.dlq-sorting .dl-sp-song-row[data-state="skipped"] { user-select: none; -webkit-touch-callout: none; outline: 1px solid color-mix(in srgb, var(--sp-accent, var(--accent)) 28%, transparent); cursor: grab; }
 #dl-queue .dl-sp-song-row.dlq-picked { opacity: .45; }
 #sp-view-download.dlq-sorting-view { touch-action: auto; }
-.dlq-sorter { position: sticky; top: 0; z-index: 20; margin: 0 -20px 14px; padding: 6px 0 10px; background: color-mix(in srgb, var(--sp-bg) 94%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); color: var(--text); }
+.dlq-sorter { position: relative; margin: 0 -20px 14px; padding: 4px 0 10px; background: transparent; color: var(--text); }
 .dlq-sorter-head { display: flex; align-items: center; justify-content: center; text-align: center; gap: 12px; padding: 0 16px 6px; font: 600 12.5px/1.35 var(--font-ui); color: var(--sp-sub, var(--muted)); }
 .dlq-strip { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; scrollbar-width: none; padding: 6px calc(50% - 76px); }
 .dlq-strip::-webkit-scrollbar { display: none; }

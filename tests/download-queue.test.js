@@ -143,7 +143,7 @@ function makeEnv(opts) {
   };
 }
 
-check('builds playlist carousel into downloader, hides empty playlists, updates Cancel to Clear in-place, and shows failed error', () => {
+check('builds playlist carousel into downloader, hides empty playlists, removes Clear button when finished so X clears, and shows failed error', () => {
   const env = makeEnv({
     initialState: [{
       id: 'b1', folder: 'Queen', finished: false, cancelled: false, percent: 50, speed: '1MiB/s', eta: 10,
@@ -172,7 +172,7 @@ check('builds playlist carousel into downloader, hides empty playlists, updates 
   assert.strictEqual(btn.textContent, 'Cancel');
   assert.ok(/Bot check failed/.test(box.textContent));
 
-  // Finish batch: DOM row identity is preserved and button updates to Clear
+  // Finish batch: DOM row identity is preserved and Clear button is removed (top X clears instead)
   env.setState([{
     id: 'b1', folder: 'Queen', finished: true, cancelled: false, percent: -1, speed: '', eta: -1,
     items: [
@@ -181,15 +181,16 @@ check('builds playlist carousel into downloader, hides empty playlists, updates 
     ],
   }]);
   assert.strictEqual(env.byClass(box, 'dl-sp-song-row')[0], firstRow, 'existing row DOM kept in place');
-  assert.strictEqual(btn.textContent, 'Clear');
+  assert.strictEqual(env.byClass(box, 'dl-sp-act-btn').length, 0, 'no Clear button shown once finished');
 
-  bubbleClick(btn);
+  assert.strictEqual(env.sandbox.DownloadQueue.clearFinished(), true);
   assert.strictEqual(env.getCleared(), 1);
   assert.strictEqual(box.hidden, true);
   assert.strictEqual(env.sandbox.DownloadQueue.isSorterOpen(), false);
+  assert.strictEqual(env.sandbox.DownloadQueue.clearFinished(), false);
 });
 
-check('trackFor matches URL-encoded file:// paths and dragging sorts out of Unsorted without white popups', () => {
+check('trackFor matches URL-encoded file:// paths, sorts out of Unsorted without white popups, and auto-clears once moved', () => {
   const trackId = '/storage/emulated/0/Moonlight/Songs/Queen - Bohemian Rhapsody.mp3';
   let dropTarget = null;
   const env = makeEnv({
@@ -216,27 +217,32 @@ check('trackFor matches URL-encoded file:// paths and dragging sorts out of Unso
   // Simulate hold + pickUp + drop
   (row.listeners.pointerdown || []).forEach((fn) => fn({ clientX: 50, clientY: 300, pointerId: 7 }));
   env.sandbox.emitRoot('pointerup', { clientX: 150, clientY: 120, pointerId: 7 });
-  // Verify drop moved song to Rock and removed from Unsorted, with no SongMenu white toast
+  // Verify drop moved song to Rock, removed from Unsorted, showed no white toast, and auto-cleared
   assert.ok(env.added.some((a) => a[0] === 'name:Rock' && a[1] === trackId), 'added to Rock');
   assert.ok(env.removed.some((r) => r[0] === 'name:Unsorted' && r[1] === trackId), 'removed from Unsorted');
   assert.strictEqual(row.getAttribute('data-sorted'), 'Rock');
   assert.strictEqual(env.toasts.length, 0, 'no white SongMenu toast shown');
+  assert.strictEqual(env.getCleared(), 1, 'auto-cleared once all songs moved');
+  assert.strictEqual(box.hidden, true);
+  assert.strictEqual(env.sandbox.DownloadQueue.isSorterOpen(), false);
 });
 
-check('New playlist card supports drag-and-drop creation, song assignment, and tap-to-open dialog', () => {
-  const trackId = '/storage/emulated/0/Moonlight/Songs/Queen - Killer Queen.mp3';
+check('New playlist card creates playlist, keeps queue open while songs remain, and auto-clears when last song moves', () => {
+  const track1 = '/storage/emulated/0/Moonlight/Songs/Queen - Killer Queen.mp3';
+  const track2 = '/storage/emulated/0/Moonlight/Songs/Queen - We Will Rock You.mp3';
   let dropTarget = null;
   const env = makeEnv({
-    tracks: [{
-      id: trackId,
-      path: 'file:///storage/emulated/0/Moonlight/Songs/Queen%20-%20Killer%20Queen.mp3',
-      ref: 'Songs/Queen - Killer Queen.mp3',
-      title: 'Killer Queen',
-    }],
+    tracks: [
+      { id: track1, path: 'file://' + encodeURI(track1), ref: 'Songs/Queen - Killer Queen.mp3', title: 'Killer Queen' },
+      { id: track2, path: 'file://' + encodeURI(track2), ref: 'Songs/Queen - We Will Rock You.mp3', title: 'We Will Rock You' },
+    ],
     elementFromPoint: () => dropTarget,
     initialState: [{
       id: 'b3', folder: 'Queen', finished: true, cancelled: false, percent: -1, speed: '', eta: -1,
-      items: [{ name: 'Queen - Killer Queen', state: 'done', cover: '', error: '' }],
+      items: [
+        { name: 'Queen - Killer Queen', state: 'done', cover: '', error: '' },
+        { name: 'Queen - We Will Rock You', state: 'done', cover: '', error: '' },
+      ],
     }],
   });
 
@@ -246,8 +252,8 @@ check('New playlist card supports drag-and-drop creation, song assignment, and t
   assert.ok(newCard, 'New playlist card rendered');
   dropTarget = newCard;
 
-  const row = env.byClass(box, 'dl-sp-song-row')[0];
-  (row.listeners.pointerdown || []).forEach((fn) => fn({ clientX: 50, clientY: 300, pointerId: 11 }));
+  const rows = env.byClass(box, 'dl-sp-song-row');
+  (rows[0].listeners.pointerdown || []).forEach((fn) => fn({ clientX: 50, clientY: 300, pointerId: 11 }));
   env.sandbox.emitRoot('pointerup', { clientX: 150, clientY: 120, pointerId: 11 });
 
   const layer = env.byClass(env.doc.body, 'pc-dialog-layer')[0];
@@ -262,16 +268,20 @@ check('New playlist card supports drag-and-drop creation, song assignment, and t
   bubbleClick(createBtn);
   assert.ok(/Enter a playlist name/.test(statusEl.textContent));
 
-  // Valid name creates playlist, assigns dropped song, removes from Unsorted, and updates carousel
+  // Valid name creates playlist, assigns song 1, stays open while song 2 remains unmoved
   input.value = 'Workout';
   bubbleClick(createBtn);
   assert.ok(layer.classList.contains('hidden'), 'modal closed after create');
   assert.ok(env.created.some((p) => p.name === 'Workout'));
-  assert.ok(env.added.some((a) => a[0] === 'name:Workout' && a[1] === trackId));
-  assert.ok(env.removed.some((r) => r[0] === 'name:Unsorted' && r[1] === trackId));
-  assert.strictEqual(row.getAttribute('data-sorted'), 'Workout');
+  assert.ok(env.added.some((a) => a[0] === 'name:Workout' && a[1] === track1));
+  assert.ok(env.removed.some((r) => r[0] === 'name:Unsorted' && r[1] === track1));
+  assert.strictEqual(rows[0].getAttribute('data-sorted'), 'Workout');
+  assert.strictEqual(env.getCleared(), 0, 'does not auto-clear until all songs are moved');
+  assert.strictEqual(box.hidden, false);
+
   const updatedCards = env.byClass(env.byClass(box, 'dlq-sorter')[0], 'dlq-card');
-  assert.ok(updatedCards.some((c) => c.getAttribute('data-key') === 'name:Workout'), 'new playlist appears in carousel');
+  const workoutCard = updatedCards.find((c) => c.getAttribute('data-key') === 'name:Workout');
+  assert.ok(workoutCard, 'new playlist appears in carousel');
   assert.strictEqual(env.toasts.length, 0);
 
   // Tapping New playlist card opens dialog cleanly and closeNewPlaylist dismisses it
@@ -280,6 +290,15 @@ check('New playlist card supports drag-and-drop creation, song assignment, and t
   assert.strictEqual(layer.classList.contains('hidden'), false);
   assert.strictEqual(env.sandbox.DownloadQueue.closeNewPlaylist(), true);
   assert.strictEqual(layer.classList.contains('hidden'), true);
+
+  // Moving the second (last) song triggers auto-clear
+  dropTarget = workoutCard;
+  (rows[1].listeners.pointerdown || []).forEach((fn) => fn({ clientX: 50, clientY: 360, pointerId: 12 }));
+  env.sandbox.emitRoot('pointerup', { clientX: 150, clientY: 120, pointerId: 12 });
+  assert.ok(env.added.some((a) => a[0] === 'name:Workout' && a[1] === track2));
+  assert.strictEqual(env.getCleared(), 1, 'auto-cleared once all songs moved');
+  assert.strictEqual(box.hidden, true);
+  assert.strictEqual(env.sandbox.DownloadQueue.isSorterOpen(), false);
 });
 
 check('skipped song not in Unsorted is added to target playlist without removing from Unsorted', () => {
@@ -310,6 +329,8 @@ check('skipped song not in Unsorted is added to target playlist without removing
 
   assert.ok(env.added.some((a) => a[0] === 'list:1' && a[1] === trackId));
   assert.strictEqual(env.removed.length, 0, 'did not touch Unsorted when song was not in Unsorted');
+  assert.strictEqual(env.getCleared(), 1);
+  assert.strictEqual(box.hidden, true);
 });
 
 console.log(n + ' checks passed');
