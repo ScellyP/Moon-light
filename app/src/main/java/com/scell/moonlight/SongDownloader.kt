@@ -324,7 +324,7 @@ class SongDownloader private constructor(
     }
 
     /** One song of a bulk download, as the Download tab lists it. */
-    private class BulkItem(val name: String, val videoId: String) {
+    private class BulkItem(val name: String, val videoId: String, val cover: String) {
         @Volatile var state = "waiting"          // waiting | downloading | done | skipped | failed | cancelled
     }
 
@@ -362,8 +362,9 @@ class SongDownloader private constructor(
         val out = org.json.JSONArray()
         for (batch in bulkBatches) {
             val items = org.json.JSONArray()
-            for (item in batch.items) items.put(JSONObject().put("name", item.name).put("state", item.state))
-            val pct = jobProgress[batch.key]?.percent ?: -1.0
+            for (item in batch.items) items.put(JSONObject().put("name", item.name).put("state", item.state).put("cover", item.cover))
+            val progress = jobProgress[batch.key]
+            val pct = progress?.percent ?: -1.0
             out.put(
                 JSONObject()
                     .put("id", batch.id)
@@ -371,6 +372,8 @@ class SongDownloader private constructor(
                     .put("finished", batch.finished)
                     .put("cancelled", batch.cancelled)
                     .put("percent", if (pct >= 0.0) pct.toInt().coerceIn(0, 100) else -1)
+                    .put("speed", progress?.speed ?: "")
+                    .put("eta", progress?.eta ?: -1L)
                     .put("items", items)
             )
         }
@@ -395,7 +398,8 @@ class SongDownloader private constructor(
             val title = track.optString("title", "Unknown")
             val artist = track.optString("artist", "Unknown")
             val songName = if (artist.isNotEmpty() && artist != "Unknown") "$artist - $title" else title
-            items.add(BulkItem(SongNames.cleanSongName(songName), track.optString("videoId", "")))
+            val cover = track.optString("coverUrl", "").takeIf { it.startsWith("https://") } ?: ""
+            items.add(BulkItem(SongNames.cleanSongName(songName), track.optString("videoId", ""), cover))
         }
         if (items.isEmpty()) return false
         val batch = BulkBatch(jobId, SongNames.cleanFolder(folder).ifEmpty { "Songs" }, items)

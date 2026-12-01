@@ -2761,15 +2761,12 @@ input[type="range"]:disabled::-webkit-slider-runnable-track { background: var(--
 /* ---- Download songs tab (song-download.js) ---------------------------------------------------- */
 /* A wizard: one step on screen at a time, each new step fades in where the last one was. */
 #sp-view-download { min-height: 100%; }
-#dl-queue { flex: none; max-height: 45vh; overflow-y: auto; margin: 4px 0 12px; text-align: left; }
+/* Downloads from online search wear the playlist download screen's classes (.dl-sp-*). While they are listed, the
+   empty "paste a link" step makes way for them; Clear brings it back. */
+#dl-queue { flex: none; width: 100%; }
 #dl-queue[hidden] { display: none; }
-.dlq-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; color: var(--text); font: 700 15px/1.3 var(--font-ui); }
-#sp-view-download .dlq-head button { flex: none; width: auto; margin: 0; padding: 6px 14px; border-radius: 999px; background: none; color: var(--text); font: 700 12.5px/1 var(--font-ui); border: 1px solid color-mix(in srgb, var(--text) 25%, transparent); }
-.dlq-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; font: 400 13.5px/1.35 var(--font-ui); color: var(--text); }
-.dlq-row span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dlq-row span:last-child { flex: none; color: var(--sp-sub, var(--muted)); }
-.dlq-row[data-state="downloading"] span:last-child { color: var(--sp-accent, var(--accent)); }
-.dlq-row[data-state="failed"] span:last-child { color: #ff7b7b; }
+#dl-queue .dl-sp-page + .dl-sp-page { margin-top: 28px; }
+#dl-queue:not([hidden]) + #dl-stage[data-step="paste"] { display: none; }
 #sp-view-download h1 { margin: 0; font: 700 24px/1.2 var(--font-ui); color: var(--text); }
 #dl-body { flex: 1; display: flex; flex-direction: column; padding: 0 20px 24px; }
 #dl-stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 320px; }
@@ -4042,7 +4039,7 @@ body.settings-open #srch-input { pointer-events: none; }
             <button type="button" id="dl-cancel-btn" class="dl-cancel-btn sp-icon-btn" title="Cancel download" aria-label="Cancel download"><svg class="ico"><use href="#i-close"/></svg></button>
           </div>
           <div id="dl-body">
-            <!-- Downloads started from online search (download-queue.js). -->
+            <!-- Downloads started from online search (download-queue.js). Keep it right before #dl-stage (CSS relies on it). -->
             <div id="dl-queue" aria-label="Downloads from search" hidden></div>
             <!-- One step at a time: song-download.js replaces this box's content as the steps go by. -->
             <div id="dl-stage" data-step="paste" aria-live="polite"></div>
