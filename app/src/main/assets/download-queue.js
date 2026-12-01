@@ -13,7 +13,7 @@
   var shape = '';
   var views = [];     // per batch: the parts of its page that change
 
-  /* ---- Sorting: double tap a batch's name, then drag its songs (by their picture) onto a playlist ------- */
+  /* ---- Sorting: double tap a batch's cover, then hold a song and drag it onto a playlist ------- */
 
   var UNSORTED = 'name:Unsorted';
   var sorter = null;       // the playlist carousel while it is open
@@ -78,7 +78,7 @@
     var targets = audio.getPlaylistTargets().filter(function (t) { return t.key !== UNSORTED; });
     sorter = node('div', 'dlq-sorter');
     var head = node('div', 'dlq-sorter-head');
-    head.appendChild(node('span', '', targets.length ? 'Swipe for playlists, then drag a song by its picture onto one' : 'No playlists yet. Create one first.'));
+    head.appendChild(node('span', '', targets.length ? 'Swipe for playlists. Hold a song, then drag it onto one' : 'No playlists yet. Create one first.'));
     var done = node('button', 'dlq-sorter-done', 'Done');
     done.type = 'button';
     done.addEventListener('click', closeSorter);
@@ -170,24 +170,53 @@
     if (card) assign(name, card.getAttribute('data-key'), card.getAttribute('data-title'));
   }
 
-  function makeDraggable(handle, row, name) {
-    // The tab swipe must not start on the handle while sorting.
-    handle.addEventListener('touchstart', function (e) { if (sorter) e.stopPropagation(); }, { passive: true });
-    handle.addEventListener('pointerdown', function (e) {
+  // The whole row is the handle. A short hold picks it up, so an ordinary swipe still scrolls the list.
+  var HOLD_MS = 250;
+
+  function makeDraggable(row, name) {
+    var hold = null;       // { timer, x, y, id } while a finger rests on the row
+    function release() {
+      if (!hold) return;
+      root.clearTimeout(hold.timer);
+      hold = null;
+    }
+    // The tab swipe must not start on a row while sorting; once picked up, the page must not scroll.
+    row.addEventListener('touchstart', function (e) { if (sorter) e.stopPropagation(); }, { passive: true });
+    row.addEventListener('touchmove', function (e) { if (drag) e.preventDefault(); }, { passive: false });
+    row.addEventListener('contextmenu', function (e) { if (sorter) e.preventDefault(); });
+    row.addEventListener('pointerdown', function (e) {
       var state = row.getAttribute('data-state');
+      release();
       if (!sorter || (state !== 'done' && state !== 'skipped')) return;
-      e.preventDefault();
-      endDrag();
-      var ghost = node('div', 'dlq-ghost', name);
-      ghost.style.left = e.clientX + 'px';
-      ghost.style.top = e.clientY + 'px';
-      document.body.appendChild(ghost);
-      drag = { name: name, ghost: ghost, over: null, id: e.pointerId };
-      drag.timer = root.setInterval(edgeStep, 650);
-      root.addEventListener('pointermove', moveDrag, { passive: false });
-      root.addEventListener('pointerup', drop);
-      root.addEventListener('pointercancel', endDrag);
+      hold = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      hold.timer = root.setTimeout(function () {
+        var start = hold;
+        hold = null;
+        pickUp(row, name, start);
+      }, HOLD_MS);
     });
+    row.addEventListener('pointermove', function (e) {
+      if (hold && Math.abs(e.clientX - hold.x) + Math.abs(e.clientY - hold.y) > 12) release();   // a scroll, not a hold
+    });
+    row.addEventListener('pointerup', release);
+    row.addEventListener('pointercancel', release);
+  }
+
+  // A copy of the row (picture and name) follows the finger.
+  function pickUp(row, name, start) {
+    endDrag();
+    if (!sorter) return;
+    var ghost = row.cloneNode(true);
+    ghost.className = 'dl-sp-song-row dlq-ghost';
+    ghost.style.width = row.getBoundingClientRect().width + 'px';
+    ghost.style.left = start.x + 'px';
+    ghost.style.top = start.y + 'px';
+    document.body.appendChild(ghost);
+    drag = { name: name, ghost: ghost, over: null, id: start.id };
+    drag.timer = root.setInterval(edgeStep, 650);
+    root.addEventListener('pointermove', moveDrag, { passive: false });
+    root.addEventListener('pointerup', drop);
+    root.addEventListener('pointercancel', endDrag);
   }
 
   function onDoubleTap(element, action) {
@@ -229,14 +258,15 @@
 
       var coverArea = node('div', 'dl-sp-cover-area');
       var first = batch.items.filter(function (x) { return x.cover; })[0];
-      coverArea.appendChild(artwork('dl-sp-cover', first && first.cover));
+      var coverArt = artwork('dl-sp-cover', first && first.cover);
+      onDoubleTap(coverArt, openSorter);
+      coverArea.appendChild(coverArt);
       page.appendChild(coverArea);
 
       var meta = node('div', 'dl-sp-meta');
       var heading = node('h2', 'dl-sp-title', batch.folder);
-      onDoubleTap(heading, openSorter);
       meta.appendChild(heading);
-      meta.appendChild(node('div', 'dlq-hint', 'Double tap the name to sort into playlists'));
+      meta.appendChild(node('div', 'dlq-hint', 'Double tap the cover to sort into playlists'));
       var subtitle = node('div', 'dl-sp-subtitle');
       meta.appendChild(subtitle);
       page.appendChild(meta);
@@ -261,7 +291,7 @@
       var rows = batch.items.map(function (item) {
         var row = node('div', 'dl-sp-song-row');
         var thumb = artwork('dl-sp-thumb', item.cover);
-        makeDraggable(thumb, row, item.name);
+        makeDraggable(row, item.name);
         row.appendChild(thumb);
         var text = node('div', 'dl-sp-song-text');
         text.appendChild(node('div', 'dl-sp-song-name', item.name));

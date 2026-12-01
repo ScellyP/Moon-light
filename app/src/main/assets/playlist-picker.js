@@ -509,6 +509,7 @@
       if (added || removed) {
         const a = audio();
         if (a && a.refreshPlaylists) a.refreshPlaylists();     // the playlist behind redraws once
+        if (removed && a && a.deleteIfEmptied) a.deleteIfEmptied(done.key);   // only now: unticking and re-ticking is fine
         const n = (k) => (k === 1 ? '1 song' : k + ' songs');
         const q = '\u201c' + done.title + '\u201d';
         toast(added && removed ? 'Added ' + n(added) + ' and took out ' + n(removed) + ' (' + q + ')'

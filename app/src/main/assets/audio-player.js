@@ -4350,7 +4350,22 @@ window.NovelAudio = (function () {
       } else { return false; }
       if (quiet) { MediaLibrary.infoRev++; MediaLibrary.playlistFilesChanged(); return true; }
       this._playlistsChanged();
+      this.deleteIfEmptied(key);
       return true;
+    },
+
+    // A playlist whose last song was just taken out is deleted. Only call this after a removal: a playlist that
+    // was only now created is empty too, and must stay. Entries whose file is missing still count as songs, and
+    // folder playlists cannot be deleted (deletePlaylist refuses them).
+    deleteIfEmptied(key) {
+      MediaLibrary.playlistFilesChanged();
+      const info = this.getPlaylistInfo(key);
+      if (!info || !info.canDelete || info.count) return false;
+      if (info.kind !== 'list') {
+        const rec = MediaLibrary.playlistRecord(info.name);
+        if (!rec || (rec.songs || []).length) return false;
+      }
+      return this.deletePlaylist(key).ok;
     },
 
     // The "Edit playlist" screen saves once: `order` = the song ids in the wanted order, `removed` = the ids taken
@@ -4393,6 +4408,7 @@ window.NovelAudio = (function () {
         }
       }
       this._playlistsChanged();
+      if (done) this.deleteIfEmptied(key);
       return { ok: true, removed: done };
     },
 
@@ -4483,11 +4499,13 @@ window.NovelAudio = (function () {
       const b = window.AndroidBridge;
       if (!track || !b || typeof b.songDelete !== 'function') return false;
       const wasCurrent = state.currentTrackId === id;
+      const heldIn = this.getSongPlaylists(id);
       if (wasCurrent) AudioEngine.pause();                      // let go of the file first
       let ok = false;
       try { ok = !!b.songDelete(track.path); } catch (e) { ok = false; }
       if (!ok) return false;
       MediaLibrary.forget(id, wasCurrent);
+      heldIn.forEach(key => this.deleteIfEmptied(key));
       return true;
     },
 
