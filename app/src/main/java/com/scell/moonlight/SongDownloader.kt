@@ -62,6 +62,7 @@ class SongDownloader private constructor(
          * and the move into Songs/ stays on the same storage, so it is instant.
          */
         private const val BULK_KEY = "ytmbulk:"
+        private const val UNSORTED = "Unsorted"      // the playlist for downloads with no playlist chosen
         const val STAGING_DIR = "/storage/emulated/0/Moonlight/Songs/.staging"
 
         /**
@@ -387,7 +388,8 @@ class SongDownloader private constructor(
 
     /**
      * Starts bulk download of tracks from a JSON array: [{"title":"...","artist":"...","videoId":"..."}, ...]
-     * Saves files into `Moonlight/Songs/<folder>/`, skipping songs that are already there. The batch is an active
+     * Saves files into `Moonlight/Songs/` and lists them in the "Unsorted" playlist, skipping songs already there.
+     * [folder] (the artist) is only the batch's title. The batch is an active
      * download from this moment (progress notification, app stays alive) and is listed by [bulkStateJson].
      */
     fun startBulkDownload(tracksJson: String, folder: String, jobId: String): Boolean {
@@ -422,8 +424,8 @@ class SongDownloader private constructor(
         }
         try {
             val songsDir = File("/storage/emulated/0/Moonlight/Songs")
-            val targetDir = if (batch.folder == "Songs") songsDir else File(songsDir, batch.folder)
-            targetDir.mkdirs()
+            songsDir.mkdirs()
+            val artistDir = File(songsDir, batch.folder)   // where earlier versions saved them
             val engineError = ensureEngine()
 
             for ((i, item) in batch.items.withIndex()) {
@@ -433,7 +435,7 @@ class SongDownloader private constructor(
                     failed++
                     continue
                 }
-                if (File(targetDir, "${item.name}.mp3").exists() || File(songsDir, "${item.name}.mp3").exists()) {
+                if (File(artistDir, "${item.name}.mp3").exists() || File(songsDir, "${item.name}.mp3").exists()) {
                     item.state = "skipped"
                     skipped++
                     continue
@@ -455,9 +457,10 @@ class SongDownloader private constructor(
                     val song = runDir.listFiles()?.firstOrNull { it.isFile && it.extension.lowercase() == "mp3" }
                     var saved = false
                     if (err == null && !batch.cancelled && song != null) {
-                        val dest = File(targetDir, "${item.name}.mp3")
+                        val dest = File(songsDir, "${item.name}.mp3")
                         saved = song.renameTo(dest) ||
                             try { song.copyTo(dest, true); song.delete(); true } catch (_: Exception) { false }
+                        if (saved) addToUnsorted(dest, item.name)
                     }
                     when {
                         saved -> { item.state = "done"; completed++ }
@@ -480,6 +483,18 @@ class SongDownloader private constructor(
             endBulk(batch, completed, skipped, failed)
             report(if (batch.cancelled) "cancelled" else "done", "")
         }
+    }
+
+    /** Lists a new download in "Unsorted". Best effort: the song stays in Songs either way. */
+    private fun addToUnsorted(file: File, title: String) {
+        try {
+            val lib = getLibrary()
+            val ref = lib.refFor(file) ?: return
+            synchronized(lib) {
+                lib.migrateFolder(UNSORTED)                   // an old folder playlist of that name keeps its songs
+                lib.addSong(UNSORTED, ref, title, file.length())
+            }
+        } catch (_: Exception) { /* the song is saved, only the playlist entry is missing */ }
     }
 
     /** Takes the batch off the active downloads and says how it went in a notification. */
@@ -1088,6 +1103,8 @@ class SongDownloader private constructor(
         }
         copy?.let { if (it.exists()) it.delete() }
         if (!moved) return report(jobId, "failed", "Could not move the song into Songs.")
+
+        if (cleanedFolder.isEmpty()) addToUnsorted(target, stem)
 
         // Register the song with the playlist. If that fails, undo the move so the staged song is back
         // and "Try again" works (a leftover copy in Songs would make the retry say "already there").

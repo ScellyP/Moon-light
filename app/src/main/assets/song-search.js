@@ -1290,7 +1290,7 @@
         : browse.tracks;
       if (!targets.length) return;
       const folder = artist.name || 'Songs';
-      showToast('Downloading ' + targets.length + ' songs to ' + folder + ' (see the Download tab)');
+      showToast('Downloading ' + targets.length + ' songs to Unsorted (see the Download tab)');
       const bridge = root.AndroidBridge || (root.window && root.window.AndroidBridge);
       if (bridge && bridge.ytmBulkDownload) {
         const jobId = 'bulk_' + Date.now();
