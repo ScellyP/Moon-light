@@ -17,7 +17,10 @@ function makeNode(tag) {
   const n = createNode(tag);
   const origMatches = n.matchesAttr;
   n.matchesAttr = (sel) => {
-    if (sel && sel[0] === '.') return n.classList.contains(sel.slice(1));
+    if (!sel) return false;
+    if (sel.indexOf(',') !== -1) return sel.split(',').some((part) => n.matchesAttr(part.trim()));
+    if (sel[0] === '.') return n.classList.contains(sel.slice(1));
+    if (sel === n.tag) return true;
     return origMatches(sel);
   };
   n.focus = n.focus || (() => {});
@@ -53,6 +56,8 @@ function makeEnv(opts) {
   const added = [];
   const removed = [];
   const created = [];
+  const played = [];
+  const editOpened = [];
   const toasts = [];
   let rescans = 0;
   const tracks = o.tracks || [];
@@ -120,6 +125,7 @@ function makeEnv(opts) {
         created.push(entry);
         return { ok: true, key: entry.key, name: entry.name };
       },
+      playTrack: (id) => { played.push(id); return true; },
       rescan: () => { rescans++; },
     },
     SpotifyUI: {
@@ -127,6 +133,7 @@ function makeEnv(opts) {
     },
     SongMenu: {
       toast: (t) => toasts.push(t),
+      openSongEdit: (id) => { editOpened.push(id); return true; },
     },
   };
   sandbox.window = sandbox;
@@ -137,7 +144,7 @@ function makeEnv(opts) {
   return {
     sandbox, doc, byId, setState, byClass,
     tick: () => { if (intervalFn) intervalFn(); },
-    added, removed, created, toasts, cancelled, playlists,
+    added, removed, created, played, editOpened, toasts, cancelled, playlists, tracks,
     getCleared: () => cleared,
     getRescans: () => rescans,
   };
@@ -331,6 +338,62 @@ check('skipped song not in Unsorted is added to target playlist without removing
   assert.strictEqual(env.removed.length, 0, 'did not touch Unsorted when song was not in Unsorted');
   assert.strictEqual(env.getCleared(), 1);
   assert.strictEqual(box.hidden, true);
+});
+
+check('double-tap plays downloaded song to preview it and edit button opens song details and refreshes title', () => {
+  const trackId = '/storage/emulated/0/Moonlight/Songs/Queen - Dont Stop Me Now.mp3';
+  const track = {
+    id: trackId,
+    path: 'file://' + encodeURI(trackId),
+    ref: 'Songs/Queen - Dont Stop Me Now.mp3',
+    title: 'Dont Stop Me Now',
+    artist: 'Queen',
+    edited: false,
+  };
+  const env = makeEnv({
+    tracks: [track],
+    initialState: [{
+      id: 'b4', folder: 'Queen', finished: false, cancelled: false, percent: 40, speed: '', eta: -1,
+      items: [{ name: 'Queen - Dont Stop Me Now', state: 'downloading', cover: '', error: '' }],
+    }],
+  });
+
+  const box = env.byId['dl-queue'];
+  const row = env.byClass(box, 'dl-sp-song-row')[0];
+  const editBtn = env.byClass(row, 'dlq-edit-btn')[0];
+  assert.strictEqual(editBtn.hidden, true, 'edit button hidden while downloading');
+
+  // Double-tapping while still downloading must not play
+  bubbleClick(row);
+  bubbleClick(row);
+  assert.strictEqual(env.played.length, 0);
+
+  // Finish batch
+  env.setState([{
+    id: 'b4', folder: 'Queen', finished: true, cancelled: false, percent: -1, speed: '', eta: -1,
+    items: [{ name: 'Queen - Dont Stop Me Now', state: 'done', cover: '', error: '' }],
+  }]);
+  assert.strictEqual(editBtn.hidden, false, 'edit button shown once downloaded');
+
+  // Single tap does not play; double-tap plays
+  bubbleClick(row);
+  assert.strictEqual(env.played.length, 0, 'single tap alone does not play');
+  bubbleClick(row);
+  assert.deepStrictEqual(env.played, [trackId], 'double-tap plays track');
+
+  // Clicking edit button opens edit details and never triggers double-tap playback
+  bubbleClick(editBtn);
+  bubbleClick(editBtn);
+  assert.deepStrictEqual(env.editOpened, [trackId, trackId]);
+  assert.strictEqual(env.played.length, 1);
+
+  // When track info is edited, DownloadQueue.syncNames updates row label
+  track.title = "Don't Stop Me Now";
+  track.artist = 'Queen';
+  track.edited = true;
+  env.sandbox.DownloadQueue.syncNames();
+  const titleEl = env.byClass(row, 'dl-sp-song-name')[0];
+  assert.strictEqual(titleEl.textContent, "Queen - Don't Stop Me Now");
 });
 
 console.log(n + ' checks passed');

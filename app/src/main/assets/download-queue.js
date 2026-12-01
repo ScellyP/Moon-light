@@ -275,8 +275,8 @@
     sorter = node('div', 'dlq-sorter');
     var head = node('div', 'dlq-sorter-head');
     head.appendChild(node('span', '', items.length > 1
-      ? 'Swipe for playlists · Hold a song and drag it onto one'
-      : 'Tap + to create a playlist, or drag a song onto it'));
+      ? 'Hold & drag to a playlist \u00b7 Double-tap song to play'
+      : 'Tap + for a playlist \u00b7 Double-tap song to play'));
     sorter.appendChild(head);
     var strip = node('div', 'dlq-strip');
     total = items.length;
@@ -440,16 +440,73 @@
     if (card) assign(name, card.getAttribute('data-key'), card.getAttribute('data-title'));
   }
 
-  // The whole row is the handle. A short hold picks it up, so an ordinary swipe still scrolls the list.
+  // The whole row is the handle. A short hold picks it up; a fast double-tap plays it.
   var HOLD_MS = 250;
+  var DBL_TAP_MS = 360;
+
+  function playSong(name) {
+    var audio = root.NovelAudio;
+    if (!audio || !audio.playTrack) return false;
+    var track = trackFor(name);
+    if (!track) {
+      if (audio.rescan) audio.rescan();
+      toast('Scanning for song\u2026');
+      return false;
+    }
+    return !!audio.playTrack(track.id);
+  }
+
+  function editSongDetails(name) {
+    var audio = root.NovelAudio;
+    var menu = root.SongMenu;
+    if (!menu) return false;
+    var track = trackFor(name);
+    if (!track) {
+      if (audio && audio.rescan) audio.rescan();
+      toast('Scanning for song\u2026');
+      return false;
+    }
+    if (typeof menu.openSongEdit === 'function') return !!menu.openSongEdit(track.id);
+    if (typeof menu.open === 'function') return !!menu.open(track.id, '');
+    return false;
+  }
+
+  function displayTitle(name) {
+    var track = trackFor(name);
+    if (!track || !track.edited) return name;
+    if (track.artist && track.title) return track.artist + ' - ' + track.title;
+    return track.title || name;
+  }
+
+  function syncRowNames() {
+    views.forEach(function (v) {
+      v.rows.forEach(function (r) {
+        if (r.titleEl) r.titleEl.textContent = displayTitle(r.name);
+      });
+    });
+  }
 
   function makeDraggable(row, name) {
     var hold = null;       // { timer, x, y, id } while a finger rests on the row
+    var lastTap = 0;
     function release() {
       if (!hold) return;
       root.clearTimeout(hold.timer);
       hold = null;
     }
+    row.addEventListener('click', function (e) {
+      if (drag) return;
+      if (e && e.target && e.target.closest && e.target.closest('button, .dlq-edit-btn')) return;
+      var state = row.getAttribute('data-state');
+      if (state !== 'done' && state !== 'skipped') return;
+      var now = Date.now();
+      if (now - lastTap <= DBL_TAP_MS) {
+        lastTap = 0;
+        playSong(name);
+      } else {
+        lastTap = now;
+      }
+    });
     // Once a row is picked up, the page must not scroll or swipe tabs; before pickup, normal swipes work.
     row.addEventListener('touchmove', function (e) {
       if (!drag) return;
@@ -469,6 +526,7 @@
     row.addEventListener('touchcancel', release);
     row.addEventListener('contextmenu', function (e) { if (sorter) e.preventDefault(); });
     row.addEventListener('pointerdown', function (e) {
+      if (e && e.target && e.target.closest && e.target.closest('button, .dlq-edit-btn')) return;
       var state = row.getAttribute('data-state');
       release();
       if (!sorter || (state !== 'done' && state !== 'skipped')) return;
@@ -590,14 +648,26 @@
         makeDraggable(row, item.name);
         row.appendChild(thumb);
         var text = node('div', 'dl-sp-song-text');
-        text.appendChild(node('div', 'dl-sp-song-name', item.name));
+        var titleEl = node('div', 'dl-sp-song-name', displayTitle(item.name));
+        text.appendChild(titleEl);
         var detail = node('div');
         text.appendChild(detail);
         row.appendChild(text);
+        var editBtn = node('button', 'dl-sp-icon-action dlq-edit-btn');
+        editBtn.type = 'button';
+        editBtn.title = 'Edit song details';
+        editBtn.setAttribute('aria-label', 'Edit song details');
+        editBtn.hidden = true;
+        editBtn.appendChild(icon('i-pencil', 'dl-sp-act-ico'));
+        editBtn.addEventListener('click', function (e) {
+          if (e && e.stopPropagation) e.stopPropagation();
+          editSongDetails(item.name);
+        });
+        row.appendChild(editBtn);
         var status = node('span', 'dl-sp-status');
         row.appendChild(status);
         list.appendChild(row);
-        return { name: item.name, row: row, detail: detail, status: status, state: '', error: '', sortedTo: '' };
+        return { name: item.name, row: row, titleEl: titleEl, editBtn: editBtn, detail: detail, status: status, state: '', error: '', sortedTo: '' };
       });
       page.appendChild(list);
       host.appendChild(page);
@@ -612,6 +682,7 @@
     view.state = state;
     view.error = err;
     view.row.setAttribute('data-state', state);
+    if (view.editBtn) view.editBtn.hidden = !(state === 'done' || state === 'skipped');
     view.detail.replaceChildren();
     view.status.replaceChildren();
     view.status.className = 'dl-sp-status';
@@ -705,6 +776,7 @@
     box.hidden = !batches.length;
     if (batches.length) {
       if (autoClearIfAllMoved()) return;
+      syncRowNames();
       syncCarousel(false);
     } else {
       hideCarousel();
@@ -719,6 +791,7 @@
         draw(JSON.parse(text));
       } else if (!box.hidden) {
         syncCarousel(false);
+        syncRowNames();
       }
     } catch (e) { console.error('download list failed', e); }
   }
@@ -740,6 +813,7 @@
   root.DownloadQueue = {
     refresh: refresh,
     syncCarousel: function () { syncCarousel(true); },
+    syncNames: syncRowNames,
     clearFinished: clearFinished,
     closeNewPlaylist: closeNewPlaylist,
     isDragging: function () { return !!drag; },

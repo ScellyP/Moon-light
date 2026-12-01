@@ -2764,7 +2764,7 @@ input[type="range"]:disabled::-webkit-slider-runnable-track { background: var(--
 /* Downloads from online search wear the playlist download screen's classes (.dl-sp-*). While they are listed, the
    empty "paste a link" step makes way for them; clearing or moving all songs brings it back. */
 #dl-queue { flex: none; width: 100%; }
-#dl-queue[hidden] { display: none; }
+#dl-queue[hidden], #dl-queue .dlq-edit-btn[hidden] { display: none; }
 #dl-queue .dl-sp-page + .dl-sp-page { margin-top: 28px; }
 #dl-queue:not([hidden]) + #dl-stage[data-step="paste"] { display: none; }
 #dl-queue .dl-sp-cover { touch-action: manipulation; user-select: none; cursor: pointer; }

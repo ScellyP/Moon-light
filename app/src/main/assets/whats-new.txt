@@ -2,7 +2,7 @@
 // Lines starting with // are ignored. The version heading is added automatically — no need to write it here.
 
 ## Highlights
-- **Built-in downloader playlist carousel & auto-clear** — replaced the download batch playlist icon with a seamless-background playlist carousel built directly into the downloader, filtered out 0-song playlists, added **+ New playlist**, removed random white popup toasts and the redundant Clear button (use the top X or move all songs to auto-clear)
+- **Preview & edit downloaded songs + auto-clear carousel** — double-tap any downloaded song in the Download tab to listen before sorting it, tap the pencil button to edit song details (title, artist, album), and enjoy a background-matched playlist carousel that auto-clears once all songs are moved
 - **Download sorter & queue fixes** — fixed dragging downloaded songs with spaces into playlists, prevented the playlist carousel from covering the top songs, preserved list state when batches finish, and added yt-dlp retry/bot-check fallback and error details to search downloads
 - **YouTube Music search & browse fixes** — fixed artist names showing as "Song" in general search, fixed multi-run "Did you mean" and HTTP error handling, restored "Load more songs" pagination, enabled browsing artist Albums & Singles into tracks, and eliminated stale search race conditions
 - **Playlist carousel** — it now matches the app background and loops endlessly in both directions
