@@ -1132,9 +1132,12 @@
   /** Draw an image into a rectangle, cropping like CSS object-fit: cover. */
   function drawImageCover(image, ctx, x, y, width, height) {
     const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
-    const drawWidth = image.naturalWidth * scale;
-    const drawHeight = image.naturalHeight * scale;
-    ctx.drawImage(image, x + (width - drawWidth) / 2, y + (height - drawHeight) / 2, drawWidth, drawHeight);
+    // Crop in the SOURCE picture, so nothing spills over the rectangle: a wide picture drawn larger than its
+    // tile would paint over the tile next to it.
+    const cropWidth = width / scale;
+    const cropHeight = height / scale;
+    ctx.drawImage(image, (image.naturalWidth - cropWidth) / 2, (image.naturalHeight - cropHeight) / 2, cropWidth, cropHeight,
+      x, y, width, height);
   }
 
   /** Resolves to a JPEG data: URL, or '' if no image could be loaded. */
