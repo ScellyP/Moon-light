@@ -1174,7 +1174,7 @@
 
   function downloadSingleTrack(tr) {
     const folder = tr.artist && tr.artist !== 'Unknown' ? tr.artist : 'Songs';
-    startBulk([tr], folder, 'Downloading “' + tr.title + '” to Unsorted (see the Download tab)');
+    startBulk([tr], folder, 'Downloading');
   }
 
   function openYtmArtist(artist) {
@@ -1412,8 +1412,7 @@
         : browse.tracks;
       if (!targets.length) return;
       const folder = (browse.album && browse.album.title) || artist.name || 'Songs';
-      const noun = targets.length === 1 ? '1 song' : targets.length + ' songs';
-      startBulk(targets, folder, 'Downloading ' + noun + ' to Unsorted (see the Download tab)');
+      startBulk(targets, folder, 'Downloading');
     });
     stickyBarEl.appendChild(dlBtn);
     body.appendChild(stickyBarEl);

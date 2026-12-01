@@ -370,10 +370,13 @@ check('tapping an artist opens discography, loads sections and tracks, and allow
   // Test Download action
   const dlBtn = p.byClass('srch-dl-action')[0];
   assert.strictEqual(dlBtn.textContent, 'Download (2)');
+  const dlToasts = [];
+  p.sandbox.SongMenu = { toast: (m) => dlToasts.push(m) };
   p.click(dlBtn);
 
   assert.ok(bulkDownloadedJson);
   assert.strictEqual(bulkFolder, 'Queen');
+  assert.deepStrictEqual(dlToasts, ['Downloading']);
   const downloadedTracks = JSON.parse(bulkDownloadedJson);
   assert.strictEqual(downloadedTracks.length, 2);
   assert.strictEqual(downloadedTracks[0].title, 'Bohemian Rhapsody');
