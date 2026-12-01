@@ -1,5 +1,6 @@
 package com.scell.moonlight
 
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -25,6 +26,8 @@ object YtMusicBrowse {
     private const val ARTISTS_PARAM = "EgWKAQIgAWoKEAMQBBAJEAoQBQ%3D%3D"
     private const val SONGS_PARAM = "EgWKAQIIAWoKEAMQBBAJEAoQBQ%3D%3D"
 
+    class SessionExpiredException(message: String) : Exception(message)
+
     data class Artist(
         val name: String,
         val id: String,
@@ -34,7 +37,8 @@ object YtMusicBrowse {
     data class Section(
         val title: String,
         val id: String,
-        val type: String = ""
+        val type: String = "",
+        val params: String? = null
     )
 
     data class Track(
@@ -46,9 +50,18 @@ object YtMusicBrowse {
         val coverUrl: String?
     )
 
+    data class AlbumItem(
+        val title: String,
+        val subtitle: String?,
+        val id: String,
+        val params: String? = null,
+        val coverUrl: String?
+    )
+
     data class TracksPage(
         val tracks: List<Track>,
-        val continuation: String?
+        val continuation: String?,
+        val albums: List<AlbumItem> = emptyList()
     )
 
     data class SearchResult(
@@ -87,8 +100,11 @@ object YtMusicBrowse {
             Thread { songs = try { searchSongs(query, auth) } catch (_: Exception) { emptyList() } },
         )
         extra.forEach { it.start() }
-        val general = parseGeneralSearch(postJson(SEARCH_URL, payload, auth?.headers))
-        extra.forEach { it.join() }
+        val general = try {
+            parseGeneralSearch(postJson(SEARCH_URL, payload, auth?.headers))
+        } finally {
+            extra.forEach { try { it.join() } catch (_: InterruptedException) {} }
+        }
         return mergeResults(general, artists, songs)
     }
 
@@ -106,11 +122,12 @@ object YtMusicBrowse {
         return parseSections(response)
     }
 
-    /** Loads tracks for a given section/playlist ID or continuation token. */
+    /** Loads tracks (or albums/singles) for a given section/playlist/album ID or continuation token. */
     fun sectionTracks(
         sectionId: String,
         continuation: String? = null,
-        auth: YtMusicAuth.Result.Success? = null
+        auth: YtMusicAuth.Result.Success? = null,
+        params: String? = null
     ): TracksPage {
         val url = if (continuation.isNullOrBlank()) {
             BROWSE_URL
@@ -119,7 +136,8 @@ object YtMusicBrowse {
         }
 
         val payload = if (continuation.isNullOrBlank()) {
-            """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.20240101.01.00","hl":"en","gl":"US"}},"browseId":${jsonQuote(sectionId)}}"""
+            val paramsField = if (!params.isNullOrBlank()) ""","params":${jsonQuote(params)}""" else ""
+            """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.20240101.01.00","hl":"en","gl":"US"}},"browseId":${jsonQuote(sectionId)}$paramsField}"""
         } else {
             """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.20240101.01.00","hl":"en","gl":"US"}}}"""
         }
@@ -226,43 +244,53 @@ object YtMusicBrowse {
         for (c in contents) {
             val map = c as? Map<*, *> ?: continue
 
-            // 1. Check for Did You Mean / Corrected query
+            // 1. Check for Did You Mean / Corrected query (direct or inside contents[])
             val isr = map.obj("itemSectionRenderer")
-            if (isr != null) {
-                val dym = isr.obj("didYouMeanRenderer")?.obj("correctedQuery")?.firstRunText()
-                    ?: isr.obj("showingResultsForRenderer")?.obj("correctedQuery")?.firstRunText()
-                if (dym != null && didYouMean == null) {
-                    didYouMean = dym
-                }
+            if (isr != null && didYouMean == null) {
+                didYouMean = extractDidYouMean(isr)
+                    ?: isr.list("contents").firstNotNullOfOrNull { extractDidYouMean(it as? Map<*, *>) }
             }
 
             // 2. Check musicCardShelfRenderer (Top result)
             val card = map.obj("musicCardShelfRenderer")
             if (card != null) {
-                val title = card.obj("title")?.firstRunText().orEmpty()
+                val title = card.obj("title")?.allRunsText().orEmpty()
                 val subtitleRuns = card.obj("subtitle")?.list("runs") ?: emptyList<Any?>()
                 val subText = subtitleRuns.firstObj()?.str("text").orEmpty()
-                val browseId = card.obj("title")?.list("runs")?.firstObj()
-                    ?.obj("navigationEndpoint")?.obj("browseEndpoint")?.str("browseId")
-                    ?: card.obj("onTap")?.obj("browseEndpoint")?.str("browseId")
+                val titleBrowse = card.obj("title")?.list("runs")?.firstObj()
+                    ?.obj("navigationEndpoint")?.obj("browseEndpoint")
+                val tapBrowse = card.obj("onTap")?.obj("browseEndpoint")
+                val browseEndpoint = titleBrowse ?: tapBrowse
+                val browseId = browseEndpoint?.str("browseId")
+                val cardPageType = browseEndpoint
+                    ?.obj("browseEndpointContextSupportedConfigs")
+                    ?.obj("browseEndpointContextMusicConfig")
+                    ?.str("pageType")
 
                 val thumbs = card.obj("thumbnail")?.obj("musicThumbnailRenderer")
                     ?.obj("thumbnail")?.list("thumbnails")
                 val thumbUrl = (thumbs?.lastOrNull() as? Map<*, *>)?.str("url")
 
-                if (subText.contains("artist", ignoreCase = true) && !browseId.isNullOrBlank() && title.isNotEmpty()) {
-                    artists.add(Artist(name = title, id = browseId, avatarUrl = thumbUrl))
+                val isArtistCard = cardPageType == "MUSIC_PAGE_TYPE_ARTIST" ||
+                    subText.contains("artist", ignoreCase = true)
+                if (isArtistCard && !browseId.isNullOrBlank() && title.isNotEmpty()) {
+                    if (artists.none { it.id == browseId }) {
+                        artists.add(Artist(name = title, id = browseId, avatarUrl = thumbUrl))
+                    }
                 } else {
                     val videoId = card.obj("onTap")?.obj("watchEndpoint")?.str("videoId")
+                        ?: card.obj("title")?.list("runs")?.firstObj()
+                            ?.obj("navigationEndpoint")?.obj("watchEndpoint")?.str("videoId")
                         ?: card.list("buttons").firstObj()?.obj("buttonRenderer")
                             ?.obj("navigationEndpoint")?.obj("watchEndpoint")?.str("videoId")
-                    if (!videoId.isNullOrBlank() && title.isNotEmpty()) {
+                    if (!videoId.isNullOrBlank() && title.isNotEmpty() && tracks.none { it.videoId == videoId }) {
+                        val meta = parseRunsMeta(subtitleRuns)
                         tracks.add(
                             Track(
                                 title = title,
-                                artist = subText,
-                                album = null,
-                                duration = null,
+                                artist = meta.artist ?: "Unknown",
+                                album = meta.album,
+                                duration = meta.duration,
                                 videoId = videoId,
                                 coverUrl = thumbUrl
                             )
@@ -334,7 +362,9 @@ object YtMusicBrowse {
             ?.obj("singleColumnBrowseResultsRenderer")
             ?.list("tabs") ?: emptyList<Any?>()
 
-        val contents = (tabs.firstOrNull() as? Map<*, *>)
+        val firstTab = tabs.firstOrNull() as? Map<*, *>
+        val fallbackArtistId = firstTab?.obj("tabRenderer")?.obj("endpoint")?.obj("browseEndpoint")?.str("browseId")
+        val contents = firstTab
             ?.obj("tabRenderer")
             ?.obj("content")
             ?.obj("sectionListRenderer")
@@ -347,61 +377,85 @@ object YtMusicBrowse {
             val shelf = map.obj("musicShelfRenderer")
             if (shelf != null) {
                 val titleObj = shelf.obj("title")
-                val title = titleObj?.firstRunText() ?: "Songs"
-                var browseId = titleObj?.list("runs")
+                val title = titleObj?.allRunsText() ?: "Songs"
+                val titleEp = titleObj?.list("runs")
                     ?.firstObj()
                     ?.obj("navigationEndpoint")
                     ?.obj("browseEndpoint")
-                    ?.str("browseId")
+                val bottomEp = shelf.obj("bottomEndpoint")?.obj("browseEndpoint")
+                val ep = titleEp ?: bottomEp
+                val browseId = ep?.str("browseId") ?: if (shelf.list("contents").isNotEmpty()) fallbackArtistId else null
+                val params = ep?.str("params")
 
-                if (browseId == null) {
-                    browseId = shelf.obj("bottomEndpoint")
-                        ?.obj("browseEndpoint")
-                        ?.str("browseId")
-                }
-
-                if (browseId != null) {
-                    sections.add(Section(title = title, id = browseId, type = "songs"))
+                if (!browseId.isNullOrBlank()) {
+                    sections.add(Section(title = title, id = browseId, type = "songs", params = params))
                 }
             }
 
-            // 2. Carousel shelves (Albums, Singles & EPs, etc.)
+            // 2. Carousel shelves (Albums, Singles & EPs, Videos)
             val carousel = map.obj("musicCarouselShelfRenderer")
             if (carousel != null) {
                 val header = carousel.obj("header")?.obj("musicCarouselShelfBasicHeaderRenderer")
-                val title = header?.obj("title")?.firstRunText() ?: "Unknown"
+                val title = header?.obj("title")?.allRunsText() ?: "Unknown"
 
                 val moreBtn = header?.obj("moreContentButton")?.obj("buttonRenderer")
-                val browseId = moreBtn?.obj("navigationEndpoint")
-                    ?.obj("browseEndpoint")
-                    ?.str("browseId")
+                val ep = moreBtn?.obj("navigationEndpoint")?.obj("browseEndpoint")
+                val browseId = ep?.str("browseId")
+                val params = ep?.str("params")
+                val pageType = ep?.obj("browseEndpointContextSupportedConfigs")
+                    ?.obj("browseEndpointContextMusicConfig")
+                    ?.str("pageType")
 
-                if (browseId != null) {
-                    val type = when {
-                        title.contains("album", ignoreCase = true) -> "albums"
-                        title.contains("single", ignoreCase = true) || title.contains("ep", ignoreCase = true) -> "singles"
-                        else -> title.lowercase()
+                if (!browseId.isNullOrBlank()) {
+                    val isDiscog = pageType == "MUSIC_PAGE_TYPE_ARTIST_DISCOGRAPHY" || browseId.startsWith("MPAD")
+                    val isPlaylist = pageType == "MUSIC_PAGE_TYPE_PLAYLIST" || browseId.startsWith("VL")
+                    if (isDiscog || isPlaylist) {
+                        val type = when {
+                            title.contains("album", ignoreCase = true) -> "albums"
+                            title.contains("single", ignoreCase = true) || title.contains("ep", ignoreCase = true) -> "singles"
+                            title.contains("video", ignoreCase = true) -> "videos"
+                            else -> title.lowercase()
+                        }
+                        sections.add(Section(title = title, id = browseId, type = type, params = params))
                     }
-                    sections.add(Section(title = title, id = browseId, type = type))
                 }
             }
         }
         return sections
     }
 
-    /** Parses tracks from a full playlist/section browse response. */
+    /** Parses tracks (or albums/singles grid) from a full playlist/album/section browse response. */
     fun parseTracks(json: String): TracksPage {
         val root = JsonParser.parse(json) as? Map<*, *> ?: return TracksPage(emptyList(), null)
 
-        // Structure A: twoColumnBrowseResultsRenderer (standard Songs playlist)
+        // Structure A: twoColumnBrowseResultsRenderer (playlists & albums)
         val twoCol = root.obj("contents")?.obj("twoColumnBrowseResultsRenderer")
         val secondary = twoCol?.obj("secondaryContents")
             ?.obj("sectionListRenderer")
             ?.list("contents")
 
         var shelf: Map<*, *>? = secondary?.firstObj()?.obj("musicPlaylistShelfRenderer")
+            ?: secondary?.firstObj()?.obj("musicShelfRenderer")
 
-        // Structure B: singleColumnBrowseResultsRenderer fallback
+        // Album header fallback metadata (tracks on an album page often omit artist/album/cover)
+        var headerAlbum: String? = null
+        var headerArtist: String? = null
+        var headerCover: String? = null
+        val primaryFirst = twoCol?.list("tabs")?.firstObj()
+            ?.obj("tabRenderer")?.obj("content")
+            ?.obj("sectionListRenderer")?.list("contents")?.firstObj()
+        val respHeader = primaryFirst?.obj("musicResponsiveHeaderRenderer")
+            ?: root.obj("header")?.obj("musicDetailHeaderRenderer")
+        if (respHeader != null) {
+            headerAlbum = respHeader.obj("title")?.allRunsText()?.takeIf { it.isNotBlank() }
+            headerArtist = parseRunsMeta(respHeader.obj("straplineTextOne")?.list("runs")
+                ?: respHeader.obj("subtitle")?.list("runs") ?: emptyList<Any?>()).artist
+            val hThumbs = respHeader.obj("thumbnail")?.obj("musicThumbnailRenderer")
+                ?.obj("thumbnail")?.list("thumbnails")
+            headerCover = (hThumbs?.lastOrNull() as? Map<*, *>)?.str("url")
+        }
+
+        // Structure B: singleColumnBrowseResultsRenderer fallback (discography grids, inline shelves)
         if (shelf == null) {
             val tabs = root.obj("contents")?.obj("singleColumnBrowseResultsRenderer")?.list("tabs")
             val contents = tabs?.firstObj()
@@ -409,56 +463,109 @@ object YtMusicBrowse {
                 ?.obj("content")
                 ?.obj("sectionListRenderer")
                 ?.list("contents")
-            shelf = contents?.firstObj()?.obj("musicPlaylistShelfRenderer")
-                ?: contents?.firstObj()?.obj("musicShelfRenderer")
+            val firstContent = contents?.firstObj()
+            shelf = firstContent?.obj("musicPlaylistShelfRenderer")
+                ?: firstContent?.obj("musicShelfRenderer")
+                ?: firstContent?.obj("gridRenderer")
+                ?: firstContent?.obj("musicGridRenderer")
+                ?: firstContent?.obj("itemSectionRenderer")?.list("contents")?.firstObj()?.let {
+                    it.obj("gridRenderer") ?: it.obj("musicGridRenderer") ?: it.obj("musicShelfRenderer")
+                }
         }
 
         if (shelf == null) {
             return TracksPage(emptyList(), null)
         }
 
-        val items = shelf.list("contents")
-        val tracks = mutableListOf<Track>()
-
-        for (it in items) {
-            val track = parseTrackItem(it as? Map<*, *>) ?: continue
-            tracks.add(track)
-        }
-
-        val continuations = shelf.list("continuations")
-        val ctoken = continuations.firstObj()
-            ?.obj("nextContinuationData")
-            ?.str("continuation")
-
-        return TracksPage(tracks = tracks, continuation = ctoken)
+        val items = shelf.list("contents").ifEmpty { shelf.list("items") }
+        return parseItemsList(items, shelf.list("continuations"), headerArtist, headerAlbum, headerCover)
     }
 
-    /** Parses tracks from a continuation response. */
+    /** Parses tracks (or albums) from a continuation response. */
     fun parseContinuation(json: String): TracksPage {
         val root = JsonParser.parse(json) as? Map<*, *> ?: return TracksPage(emptyList(), null)
         val contContents = root.obj("continuationContents")
 
         val shelf = contContents?.obj("musicPlaylistShelfContinuation")
             ?: contContents?.obj("musicShelfContinuation")
-            ?: return TracksPage(emptyList(), null)
+            ?: contContents?.obj("gridContinuation")
+            ?: contContents?.obj("musicGridContinuation")
 
-        val items = shelf.list("contents")
-        val tracks = mutableListOf<Track>()
-
-        for (it in items) {
-            val track = parseTrackItem(it as? Map<*, *>) ?: continue
-            tracks.add(track)
+        if (shelf != null) {
+            val items = shelf.list("contents").ifEmpty { shelf.list("items") }
+            return parseItemsList(items, shelf.list("continuations"))
         }
 
-        val continuations = shelf.list("continuations")
-        val ctoken = continuations.firstObj()
+        // Modern YTM browse continuations return onResponseReceivedActions[0].appendContinuationItemsAction.continuationItems
+        val actions = root.list("onResponseReceivedActions")
+        for (a in actions) {
+            val contItems = (a as? Map<*, *>)?.obj("appendContinuationItemsAction")?.list("continuationItems")
+            if (!contItems.isNullOrEmpty()) {
+                return parseItemsList(contItems, emptyList<Any?>())
+            }
+        }
+
+        return TracksPage(emptyList(), null)
+    }
+
+    private fun parseItemsList(
+        items: List<*>,
+        continuations: List<*>,
+        fallbackArtist: String? = null,
+        fallbackAlbum: String? = null,
+        fallbackCover: String? = null
+    ): TracksPage {
+        val tracks = mutableListOf<Track>()
+        val albums = mutableListOf<AlbumItem>()
+        var ctoken = continuations.firstObj()
             ?.obj("nextContinuationData")
             ?.str("continuation")
 
-        return TracksPage(tracks = tracks, continuation = ctoken)
+        for (it in items) {
+            val map = it as? Map<*, *> ?: continue
+            val track = parseTrackItem(map, fallbackArtist, fallbackAlbum, fallbackCover)
+            if (track != null) {
+                tracks.add(track)
+                continue
+            }
+            val album = parseAlbumItem(map)
+            if (album != null) {
+                albums.add(album)
+                continue
+            }
+            if (ctoken == null) {
+                ctoken = map.obj("continuationItemRenderer")
+                    ?.obj("continuationEndpoint")
+                    ?.obj("continuationCommand")
+                    ?.str("token")
+            }
+        }
+
+        return TracksPage(tracks = tracks, continuation = ctoken, albums = albums)
     }
 
-    private fun parseTrackItem(item: Map<*, *>?): Track? {
+    private fun parseAlbumItem(item: Map<*, *>): AlbumItem? {
+        val twoRow = item.obj("musicTwoRowItemRenderer") ?: return null
+        val title = twoRow.obj("title")?.allRunsText()?.trim().orEmpty()
+        if (title.isEmpty()) return null
+        val ep = twoRow.obj("navigationEndpoint")?.obj("browseEndpoint") ?: return null
+        val browseId = ep.str("browseId") ?: return null
+        val params = ep.str("params")
+        val sub = twoRow.obj("subtitle")?.allRunsText()?.trim()?.takeIf { it.isNotEmpty() }
+        val thumbs = twoRow.obj("thumbnailRenderer")
+            ?.obj("musicThumbnailRenderer")
+            ?.obj("thumbnail")
+            ?.list("thumbnails")
+        val coverUrl = (thumbs?.lastOrNull() as? Map<*, *>)?.str("url")
+        return AlbumItem(title = title, subtitle = sub, id = browseId, params = params, coverUrl = coverUrl)
+    }
+
+    private fun parseTrackItem(
+        item: Map<*, *>?,
+        fallbackArtist: String? = null,
+        fallbackAlbum: String? = null,
+        fallbackCover: String? = null
+    ): Track? {
         val mrir = item?.obj("musicResponsiveListItemRenderer") ?: return null
         val flexCols = mrir.list("flexColumns")
         if (flexCols.isEmpty()) return null
@@ -469,7 +576,8 @@ object YtMusicBrowse {
             ?.obj("text")
             ?.list("runs")
 
-        val title = col0Runs?.firstObj()?.str("text") ?: "Unknown"
+        val title = col0?.obj("musicResponsiveListItemFlexColumnRenderer")
+            ?.obj("text")?.allRunsText()?.takeIf { it.isNotBlank() } ?: "Unknown"
 
         var videoId = mrir.obj("playlistItemData")?.str("videoId")
         if (videoId.isNullOrBlank()) {
@@ -482,57 +590,38 @@ object YtMusicBrowse {
         if (videoId.isNullOrBlank()) return null
 
         // Column 1: Artist, Album, Duration
-        var artist = "Unknown"
-        var album: String? = null
-        var duration: String? = null
-
         val col1 = flexCols.getOrNull(1) as? Map<*, *>
         val col1Runs = col1?.obj("musicResponsiveListItemFlexColumnRenderer")
             ?.obj("text")
             ?.list("runs") ?: emptyList<Any?>()
 
-        for (r in col1Runs) {
-            val runMap = r as? Map<*, *> ?: continue
-            val text = runMap.str("text")?.trim().orEmpty()
-            if (text == "•" || text.isEmpty()) continue
+        val meta1 = parseRunsMeta(col1Runs)
+        var artist = meta1.artist
+        var album = meta1.album
+        var duration = meta1.duration
 
-            val pageType = runMap.obj("navigationEndpoint")
-                ?.obj("browseEndpoint")
-                ?.obj("browseEndpointContextSupportedConfigs")
-                ?.obj("browseEndpointContextMusicConfig")
-                ?.str("pageType")
-
-            when (pageType) {
-                "MUSIC_PAGE_TYPE_ARTIST" -> if (artist == "Unknown") artist = text
-                "MUSIC_PAGE_TYPE_ALBUM" -> if (album == null) album = text
-                else -> {
-                    // Check if duration format mm:ss or text
-                    if (text.matches(Regex("^\\d+:\\d{2}(:\\d{2})?$"))) {
-                        duration = text
-                    } else if (artist == "Unknown") {
-                        artist = text
-                    }
-                }
-            }
-        }
-
-        // Check additional columns for duration or album if not found
+        // Check additional flex columns (plays, album, duration)
         if (flexCols.size > 2) {
             for (i in 2 until flexCols.size) {
                 val col = flexCols[i] as? Map<*, *> ?: continue
                 val runs = col.obj("musicResponsiveListItemFlexColumnRenderer")
                     ?.obj("text")
                     ?.list("runs") ?: continue
+                val extra = parseRunsMeta(runs)
+                if (artist == null && extra.artist != null) artist = extra.artist
+                if (album == null && extra.album != null) album = extra.album
+                if (duration == null && extra.duration != null) duration = extra.duration
+            }
+        }
 
-                for (r in runs) {
-                    val runMap = r as? Map<*, *> ?: continue
-                    val text = runMap.str("text")?.trim().orEmpty()
-                    if (text.matches(Regex("^\\d+:\\d{2}(:\\d{2})?$"))) {
-                        duration = text
-                    } else if (album == null && runMap.obj("navigationEndpoint")?.obj("browseEndpoint")?.str("browseId") != null) {
-                        album = text
-                    }
-                }
+        // Check fixedColumns (album pages put track duration here)
+        if (duration == null) {
+            val fixedCols = mrir.list("fixedColumns")
+            for (fc in fixedCols) {
+                val runs = (fc as? Map<*, *>)?.obj("musicResponsiveListItemFixedColumnRenderer")
+                    ?.obj("text")?.list("runs") ?: continue
+                val d = parseRunsMeta(runs).duration
+                if (d != null) { duration = d; break }
             }
         }
 
@@ -542,16 +631,69 @@ object YtMusicBrowse {
             ?.obj("thumbnail")
             ?.list("thumbnails")
 
-        val coverUrl = (thumbs?.lastOrNull() as? Map<*, *>)?.str("url")
+        val coverUrl = (thumbs?.lastOrNull() as? Map<*, *>)?.str("url") ?: fallbackCover
 
         return Track(
             title = title,
-            artist = artist,
-            album = album,
+            artist = artist ?: fallbackArtist ?: "Unknown",
+            album = album ?: fallbackAlbum,
             duration = duration,
             videoId = videoId,
             coverUrl = coverUrl
         )
+    }
+
+    private data class RunsMeta(val artist: String?, val album: String?, val duration: String?)
+
+    private fun isMetadataNoise(text: String): Boolean {
+        val lower = text.lowercase()
+        if (lower in setOf("song", "video", "album", "single", "ep", "playlist", "podcast", "episode", "live", "artist")) return true
+        if (lower.endsWith(" plays") || lower.endsWith(" play") || lower.endsWith(" views") || lower.endsWith(" view")) return true
+        if (Regex("^\\d{4}$").matches(text)) return true
+        return false
+    }
+
+    private fun parseRunsMeta(runs: List<*>): RunsMeta {
+        val typedArtists = mutableListOf<String>()
+        var fallbackArtist: String? = null
+        var album: String? = null
+        var duration: String? = null
+
+        for (r in runs) {
+            val runMap = r as? Map<*, *> ?: continue
+            val text = runMap.str("text")?.trim().orEmpty()
+            if (text == "•" || text == "&" || text == "," || text.isEmpty()) continue
+
+            val browseEp = runMap.obj("navigationEndpoint")?.obj("browseEndpoint")
+            val pageType = browseEp
+                ?.obj("browseEndpointContextSupportedConfigs")
+                ?.obj("browseEndpointContextMusicConfig")
+                ?.str("pageType")
+
+            when (pageType) {
+                "MUSIC_PAGE_TYPE_ARTIST" -> if (text !in typedArtists) typedArtists.add(text)
+                "MUSIC_PAGE_TYPE_ALBUM" -> if (album == null) album = text
+                "MUSIC_PAGE_TYPE_USER_CHANNEL" -> if (fallbackArtist == null) fallbackArtist = text
+                else -> {
+                    if (Regex("^\\d+:\\d{2}(:\\d{2})?$").matches(text)) {
+                        if (duration == null) duration = text
+                    } else if (album == null && browseEp?.str("browseId")?.startsWith("MPRE") == true) {
+                        album = text
+                    } else if (fallbackArtist == null && !isMetadataNoise(text)) {
+                        fallbackArtist = text
+                    }
+                }
+            }
+        }
+
+        val artist = if (typedArtists.isNotEmpty()) typedArtists.joinToString(", ") else fallbackArtist
+        return RunsMeta(artist = artist, album = album, duration = duration)
+    }
+
+    private fun extractDidYouMean(container: Map<*, *>?): String? {
+        if (container == null) return null
+        return container.obj("didYouMeanRenderer")?.obj("correctedQuery")?.allRunsText()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: container.obj("showingResultsForRenderer")?.obj("correctedQuery")?.allRunsText()?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     // =========================================================================
@@ -564,16 +706,20 @@ object YtMusicBrowse {
     fun trackToJson(t: Track): String =
         """{"title":${jsonQuote(t.title)},"artist":${jsonQuote(t.artist)},"album":${if (t.album != null) jsonQuote(t.album) else "null"},"duration":${if (t.duration != null) jsonQuote(t.duration) else "null"},"videoId":${jsonQuote(t.videoId)},"coverUrl":${if (t.coverUrl != null) jsonQuote(t.coverUrl) else "null"}}"""
 
+    fun albumItemToJson(al: AlbumItem): String =
+        """{"title":${jsonQuote(al.title)},"subtitle":${if (al.subtitle != null) jsonQuote(al.subtitle) else "null"},"id":${jsonQuote(al.id)},"params":${if (al.params != null) jsonQuote(al.params) else "null"},"coverUrl":${if (al.coverUrl != null) jsonQuote(al.coverUrl) else "null"}}"""
+
     fun sectionToJson(s: Section): String =
-        """{"title":${jsonQuote(s.title)},"id":${jsonQuote(s.id)},"type":${jsonQuote(s.type)}}"""
+        """{"title":${jsonQuote(s.title)},"id":${jsonQuote(s.id)},"type":${jsonQuote(s.type)},"params":${if (s.params != null) jsonQuote(s.params) else "null"}}"""
 
     fun sectionsToJson(sections: List<Section>): String =
         "[" + sections.joinToString(",") { sectionToJson(it) } + "]"
 
     fun tracksPageToJson(tp: TracksPage): String {
         val tracksList = tp.tracks.joinToString(",") { trackToJson(it) }
+        val albumsList = tp.albums.joinToString(",") { albumItemToJson(it) }
         val cont = if (tp.continuation != null) jsonQuote(tp.continuation) else "null"
-        return """{"tracks":[$tracksList],"continuation":$cont}"""
+        return """{"tracks":[$tracksList],"continuation":$cont,"albums":[$albumsList]}"""
     }
 
     fun searchResultToJson(sr: SearchResult): String {
@@ -611,8 +757,14 @@ object YtMusicBrowse {
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload) }
 
             val status = conn.responseCode
-            val stream: InputStream = if (status in 200..299) conn.inputStream else conn.errorStream ?: conn.inputStream
-            return stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val authFailure = YtMusicAuth.checkStatus(status)
+            if (authFailure is YtMusicAuth.Result.Failure.SessionExpired) {
+                throw SessionExpiredException(authFailure.message)
+            }
+            if (authFailure != null) {
+                throw IOException(authFailure.message)
+            }
+            return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         } finally {
             conn.disconnect()
         }
@@ -649,6 +801,16 @@ object YtMusicBrowse {
     private fun List<*>?.firstObj(): Map<*, *>? = this?.firstOrNull() as? Map<*, *>
     private fun Map<*, *>?.firstRunText(): String? =
         (this?.list("runs")?.firstOrNull() as? Map<*, *>)?.str("text")
+    private fun Map<*, *>?.allRunsText(): String? {
+        val runs = this?.list("runs") ?: return null
+        if (runs.isEmpty()) return null
+        val sb = StringBuilder()
+        for (r in runs) {
+            val t = (r as? Map<*, *>)?.str("text")
+            if (t != null) sb.append(t)
+        }
+        return sb.toString().takeIf { it.isNotEmpty() }
+    }
 
     // =========================================================================
     // Lightweight Self-Contained JSON Parser (zero external dependencies)

@@ -2,6 +2,8 @@
 // Lines starting with // are ignored. The version heading is added automatically — no need to write it here.
 
 ## Highlights
+- **Download sorter & queue fixes** — fixed dragging downloaded songs with spaces into playlists, prevented the playlist carousel from covering the top songs, preserved list state when batches finish, and added yt-dlp retry/bot-check fallback and error details to search downloads
+- **YouTube Music search & browse fixes** — fixed artist names showing as "Song" in general search, fixed multi-run "Did you mean" and HTTP error handling, restored "Load more songs" pagination, enabled browsing artist Albums & Singles into tracks, and eliminated stale search race conditions
 - **Playlist carousel** — it now matches the app background and loops endlessly in both directions
 - **Download list** — songs downloaded from online search are now listed in the Download tab with their progress and a Cancel button, and show in your notifications
 - **Fixes** — online search pictures now load, downloading from online search no longer closes the app, and the Podcast channels switch is remembered

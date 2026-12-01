@@ -327,6 +327,7 @@ class SongDownloader private constructor(
     /** One song of a bulk download, as the Download tab lists it. */
     private class BulkItem(val name: String, val videoId: String, val cover: String) {
         @Volatile var state = "waiting"          // waiting | downloading | done | skipped | failed | cancelled
+        @Volatile var error = ""
     }
 
     private class BulkBatch(val id: String, val folder: String, val items: List<BulkItem>) {
@@ -363,7 +364,15 @@ class SongDownloader private constructor(
         val out = org.json.JSONArray()
         for (batch in bulkBatches) {
             val items = org.json.JSONArray()
-            for (item in batch.items) items.put(JSONObject().put("name", item.name).put("state", item.state).put("cover", item.cover))
+            for (item in batch.items) {
+                items.put(
+                    JSONObject()
+                        .put("name", item.name)
+                        .put("state", item.state)
+                        .put("cover", item.cover)
+                        .put("error", item.error)
+                )
+            }
             val progress = jobProgress[batch.key]
             val pct = progress?.percent ?: -1.0
             out.put(
@@ -399,9 +408,13 @@ class SongDownloader private constructor(
             val track = array.optJSONObject(i) ?: continue
             val title = track.optString("title", "Unknown")
             val artist = track.optString("artist", "Unknown")
+            val videoId = track.optString("videoId", "")
             val songName = if (artist.isNotEmpty() && artist != "Unknown") "$artist - $title" else title
+            val cleanedName = SongNames.cleanSongName(songName)
+                .ifEmpty { SongNames.cleanSongName(title) }
+                .ifEmpty { videoId.ifEmpty { "Track_${i + 1}" } }
             val cover = track.optString("coverUrl", "").takeIf { it.startsWith("https://") } ?: ""
-            items.add(BulkItem(SongNames.cleanSongName(songName), track.optString("videoId", ""), cover))
+            items.add(BulkItem(cleanedName, videoId, cover))
         }
         if (items.isEmpty()) return false
         val batch = BulkBatch(jobId, SongNames.cleanFolder(folder).ifEmpty { "Songs" }, items)
@@ -423,14 +436,17 @@ class SongDownloader private constructor(
             onPage("onYtmBulkProgress", JSONObject.quote(batch.id) + ", " + json.toString())
         }
         try {
-            val songsDir = File("/storage/emulated/0/Moonlight/Songs")
-            songsDir.mkdirs()
+            val lib = getLibrary()
+            val songsDir = lib.songsDir
+            val storageOk = lib.ensureSongsDir()
             val artistDir = File(songsDir, batch.folder)   // where earlier versions saved them
-            val engineError = ensureEngine()
+            val engineError = if (storageOk) ensureEngine() else "Can't create ${songsDir.path}. Allow \"All files access\" for this app."
+            if (engineError == null) refreshYtDlpIfDue()
 
             for ((i, item) in batch.items.withIndex()) {
                 if (batch.cancelled) break
                 if (engineError != null || item.videoId.isEmpty()) {
+                    item.error = engineError ?: "Missing video ID"
                     item.state = "failed"
                     failed++
                     continue
@@ -451,10 +467,18 @@ class SongDownloader private constructor(
                 updatePlaylistProgress(batch.folder, i, count)
                 report("downloading", item.name)
                 try {
-                    runDir.mkdirs()
+                    if (!runDir.mkdirs() && !runDir.isDirectory) {
+                        item.error = "Can't create $STAGING_DIR. Allow \"All files access\" for this app."
+                        item.state = "failed"
+                        failed++
+                        continue
+                    }
                     tmpDir.mkdirs()
-                    val err = download(itemJobId, "https://www.youtube.com/watch?v=${item.videoId}", runDir, tmpDir)
-                    val song = runDir.listFiles()?.firstOrNull { it.isFile && it.extension.lowercase() == "mp3" }
+                    val err = downloadWithRetries(itemJobId, "https://www.youtube.com/watch?v=${item.videoId}", runDir, tmpDir) {
+                        batch.cancelled || itemJobId in cancelled
+                    }
+                    val song = runDir.listFiles { f -> f.isFile && f.extension.equals("mp3", ignoreCase = true) }
+                        ?.maxByOrNull { it.lastModified() }
                     var saved = false
                     if (err == null && !batch.cancelled && song != null) {
                         val dest = File(songsDir, "${item.name}.mp3")
@@ -465,9 +489,14 @@ class SongDownloader private constructor(
                     when {
                         saved -> { item.state = "done"; completed++ }
                         batch.cancelled -> item.state = "cancelled"
-                        else -> { item.state = "failed"; failed++ }
+                        else -> {
+                            item.error = if (err != null) explainFailure(err) else "Could not save song file."
+                            item.state = "failed"
+                            failed++
+                        }
                     }
                 } catch (e: Exception) {
+                    item.error = SongNames.failureReason(e.message).ifEmpty { "The download failed." }
                     item.state = "failed"
                     failed++
                 } finally {
@@ -817,22 +846,7 @@ class SongDownloader private constructor(
             tmpDir.mkdirs()
 
             refreshYtDlpIfDue()          // nightly yt-dlp, see above
-            var error = download(jobId, url, runDir, tmpDir)
-            if (error != null && jobId !in cancelled && updateTried.compareAndSet(false, true)) {
-                // yt-dlp goes stale when a site changes: update it once more (nightly), then try again.
-                val updated = updateYtDlp() == YoutubeDL.UpdateStatus.DONE
-                if (updated) {
-                    runDir.listFiles()?.forEach { it.deleteRecursively() }
-                    error = download(jobId, url, runDir, tmpDir)
-                }
-            }
-
-            if (error != null && jobId !in cancelled && isBotCheck(error)) {
-                // YouTube's bot check: one more go with player clients that need no PO token. If it fails
-                // too, the bot check stays the reason shown (the second failure is usually just a symptom).
-                runDir.listFiles()?.forEach { it.deleteRecursively() }
-                if (download(jobId, url, runDir, tmpDir, fallbackClients = true) == null) error = null
-            }
+            val error = downloadWithRetries(jobId, url, runDir, tmpDir) { jobId in cancelled }
 
             if (jobId in cancelled) {
                 runDir.deleteRecursively()
@@ -898,6 +912,28 @@ class SongDownloader private constructor(
             }
         } catch (_: Exception) {}
         return ProgressMetrics(percent = pct, eta = eta, speed = speed, downloaded = downloaded, total = total)
+    }
+
+    /** Runs yt-dlp, updating once per session on failure and retrying with fallback player clients on bot checks. */
+    private inline fun downloadWithRetries(
+        jobId: String,
+        url: String,
+        runDir: File,
+        tmpDir: File,
+        isStopped: () -> Boolean,
+    ): String? {
+        var error = download(jobId, url, runDir, tmpDir)
+        if (error != null && !isStopped() && updateTried.compareAndSet(false, true)) {
+            if (updateYtDlp() == YoutubeDL.UpdateStatus.DONE) {
+                runDir.listFiles()?.forEach { it.deleteRecursively() }
+                error = download(jobId, url, runDir, tmpDir)
+            }
+        }
+        if (error != null && !isStopped() && isBotCheck(error)) {
+            runDir.listFiles()?.forEach { it.deleteRecursively() }
+            if (download(jobId, url, runDir, tmpDir, fallbackClients = true) == null) error = null
+        }
+        return error
     }
 
     /** Runs yt-dlp once. Returns null on success, else the message to show. */

@@ -578,7 +578,12 @@
     if (top.type === 'song') {
       title = top.item.title || '';
       label = 'Song' + (top.item.artist ? ' • ' + top.item.artist : '');
-      card.appendChild(cover('', 0, 'i-moon-music', 'srch-top-cover'));
+      const thumb = cover('', 0, 'i-moon-music', 'srch-top-cover');
+      card.appendChild(thumb);
+      if (top.item.path) {
+        if (Object.prototype.hasOwnProperty.call(artCache, top.item.path)) { if (artCache[top.item.path]) paintCover(thumb, artCache[top.item.path]); }
+        else queueArt(thumb, top.item);
+      }
       handler = () => playSong(top.item);
     } else if (top.type === 'playlist') {
       title = top.item.title || top.item.name;
@@ -637,10 +642,28 @@
     if (++scanPolls < 300) scanTimer = setTimeout(run, 700);
   }
 
-  // Back from a category page (or an album / genre page) to the landing page. True when something was open.
+  // Back from a category page (or an album / genre / YTM artist page) to the previous view. True when something was open.
   function back() {
     if (!browse) return false;
     if (browse.kind === 'ytm-artist') {
+      if (browse.album) {
+        browse.album = null;
+        const sec = browse.activeSection;
+        const cached = sec && browse.sectionCache ? browse.sectionCache.get(sectionKey(sec)) : null;
+        if (cached) {
+          browse.tracks = cached.tracks.slice();
+          browse.albums = cached.albums.slice();
+          browse.continuation = cached.continuation;
+          browse.selected.clear();
+          browse.loading = false;
+          browse.continuationLoading = false;
+          renderYtmArtistPage();
+        } else if (sec) {
+          loadSectionTracks(sec.id, null, sec.params);
+        }
+        return true;
+      }
+      activeYtmJobId = null;
       browse = null;
       if (body && body.classList) body.classList.remove('srch-selecting');
       run();
@@ -878,8 +901,13 @@
      ====================================================================== */
 
   const ytmCache = new Map();
+  let ytmSeq = 0;
   let activeYtmJobId = null;
   let activeYtmQuery = '';
+  let activeYtmTerm = '';
+
+  function nextJobId(prefix) { return prefix + '_' + Date.now() + '_' + (++ytmSeq); }
+  function sectionKey(sec) { return sec ? (sec.id + '|' + (sec.params || '')) : ''; }
 
   function showToast(msg) {
     if (root.SongMenu && root.SongMenu.toast) root.SongMenu.toast(msg);
@@ -889,6 +917,7 @@
   function showSessionExpired(msg) {
     body.replaceChildren();
     body.setAttribute('data-state', 'ytm-session-expired');
+    if (body.classList) body.classList.remove('srch-selecting');
     const box = el('div', 'srch-none');
     box.appendChild(el('h2', null, 'YouTube Sign-In Required'));
     box.appendChild(el('p', null, msg || 'Your YouTube session is missing or expired. Sign in through Settings to enable YouTube Music browse.'));
@@ -906,6 +935,7 @@
   function showYtmError(msg) {
     body.replaceChildren();
     body.setAttribute('data-state', 'ytm-error');
+    if (body.classList) body.classList.remove('srch-selecting');
     const box = el('div', 'srch-none');
     box.appendChild(el('h2', null, 'Search Failed'));
     box.appendChild(el('p', null, msg || 'Could not connect to YouTube Music. Check your connection or try again.'));
@@ -914,13 +944,23 @@
     btn.style.maxWidth = '200px';
     btn.style.margin = '16px auto 0';
     btn.addEventListener('click', () => {
-      run();
+      if (browse && browse.kind === 'ytm-artist') {
+        if (browse.album) loadSectionTracks(browse.album.id, null, browse.album.params);
+        else if (browse.activeSection) loadSectionTracks(browse.activeSection.id, null, browse.activeSection.params);
+        else openYtmArtist(browse.artist);
+      } else {
+        activeYtmQuery = '';
+        run();
+      }
     });
     box.appendChild(btn);
     body.appendChild(box);
   }
 
   function renderYtmEmpty() {
+    activeYtmJobId = null;
+    activeYtmQuery = '';
+    activeYtmTerm = '';
     body.replaceChildren();
     body.setAttribute('data-state', 'ytm-empty');
     if (chipsEl) chipsEl.hidden = true;
@@ -948,9 +988,11 @@
   function renderYtmResults(term) {
     if (chipsEl) chipsEl.hidden = true;
     activeYtmQuery = term;
+    activeYtmTerm = term;
 
     const cached = ytmCache.get(term.toLowerCase());
     if (cached) {
+      activeYtmJobId = null;
       displayYtmData(term, cached);
       return;
     }
@@ -963,7 +1005,7 @@
     body.appendChild(box);
 
     const bridge = root.AndroidBridge || (root.window && root.window.AndroidBridge);
-    const jobId = 'ytm_' + Date.now();
+    const jobId = nextJobId('ytm');
     activeYtmJobId = jobId;
     if (bridge && bridge.ytmSearch) {
       bridge.ytmSearch(term, jobId);
@@ -1114,14 +1156,25 @@
     return row;
   }
 
-  function downloadSingleTrack(tr) {
+  function startBulk(targets, folder, okMsg) {
     const bridge = root.AndroidBridge || (root.window && root.window.AndroidBridge);
-    const folder = tr.artist && tr.artist !== 'Unknown' ? tr.artist : 'Songs';
-    showToast('Downloading “' + tr.title + '” (see the Download tab)');
     if (bridge && bridge.ytmBulkDownload) {
-      const jobId = 'dl_' + Date.now();
-      bridge.ytmBulkDownload(JSON.stringify([tr]), folder, jobId);
+      const jobId = nextJobId('bulk');
+      const ok = bridge.ytmBulkDownload(JSON.stringify(targets), folder, jobId);
+      if (ok === false) {
+        showToast('Could not start download');
+        return false;
+      }
+      showToast(okMsg);
+      return true;
     }
+    showToast(okMsg);
+    return false;
+  }
+
+  function downloadSingleTrack(tr) {
+    const folder = tr.artist && tr.artist !== 'Unknown' ? tr.artist : 'Songs';
+    startBulk([tr], folder, 'Downloading “' + tr.title + '” to Unsorted (see the Download tab)');
   }
 
   function openYtmArtist(artist) {
@@ -1130,8 +1183,11 @@
       artist: artist,
       sections: [],
       activeSection: null,
+      album: null,
       tracks: [],
+      albums: [],
       continuation: null,
+      sectionCache: new Map(),
       selected: new Set(),
       loading: true,
       continuationLoading: false
@@ -1139,7 +1195,7 @@
     renderYtmArtistPage();
 
     const bridge = root.AndroidBridge || (root.window && root.window.AndroidBridge);
-    const jobId = 'sec_' + Date.now();
+    const jobId = nextJobId('sec');
     activeYtmJobId = jobId;
     if (bridge && bridge.ytmArtistSections) {
       bridge.ytmArtistSections(artist.id, jobId);
@@ -1155,20 +1211,24 @@
     }
   }
 
-  function loadSectionTracks(sectionId, continuation) {
+  function loadSectionTracks(sectionId, continuation, params) {
     const bridge = root.AndroidBridge || (root.window && root.window.AndroidBridge);
-    const jobId = 'trk_' + Date.now();
+    const jobId = nextJobId('trk');
     activeYtmJobId = jobId;
     if (continuation) {
       browse.continuationLoading = true;
     } else {
       browse.loading = true;
       browse.tracks = [];
+      browse.albums = [];
+      browse.continuation = null;
       browse.selected.clear();
     }
-    renderYtmArtistPage();
+    renderYtmArtistPage(!!continuation);
 
-    if (bridge && bridge.ytmSectionTracks) {
+    if (params && bridge && bridge.ytmSectionTracksParams) {
+      bridge.ytmSectionTracksParams(sectionId, params, continuation || '', jobId);
+    } else if (bridge && bridge.ytmSectionTracks) {
       bridge.ytmSectionTracks(sectionId, continuation || '', jobId);
     } else {
       setTimeout(() => {
@@ -1178,6 +1238,7 @@
               { title: 'Track 1', artist: browse.artist.name, album: 'Album', duration: '3:50', videoId: 'm1_' + Date.now(), coverUrl: '' },
               { title: 'Track 2', artist: browse.artist.name, album: 'Album', duration: '4:10', videoId: 'm2_' + Date.now(), coverUrl: '' }
             ],
+            albums: [],
             continuation: null
           }));
         }
@@ -1205,24 +1266,41 @@
     }
   }
 
-  function renderYtmArtistPage() {
+  function renderYtmArtistPage(preserveScroll) {
     if (!browse || browse.kind !== 'ytm-artist') return;
+    const prevScroll = preserveScroll && view ? view.scrollTop : 0;
     body.replaceChildren();
     body.setAttribute('data-state', 'ytm-artist');
-    if (body.classList) body.classList.add('srch-selecting');
 
     const artist = browse.artist;
-    body.appendChild(pageHead(artist.name, 'YouTube Music Discography'));
+    if (browse.album) {
+      body.appendChild(pageHead(browse.album.title, artist.name + (browse.album.subtitle ? ' • ' + browse.album.subtitle : '')));
+    } else {
+      body.appendChild(pageHead(artist.name, 'YouTube Music Discography'));
+    }
 
-    if (browse.sections && browse.sections.length > 1) {
+    if (!browse.album && browse.sections && browse.sections.length > 1) {
       const row = el('div', 'srch-chips-row');
+      const activeKey = sectionKey(browse.activeSection);
       browse.sections.forEach((sec) => {
-        const btn = el('button', 'srch-chip-btn' + (browse.activeSection && browse.activeSection.id === sec.id ? ' active' : ''), sec.title);
+        const key = sectionKey(sec);
+        const btn = el('button', 'srch-chip-btn' + (activeKey === key ? ' active' : ''), sec.title);
         btn.type = 'button';
         btn.addEventListener('click', () => {
-          if (browse.activeSection && browse.activeSection.id === sec.id) return;
+          if (sectionKey(browse.activeSection) === key) return;
           browse.activeSection = sec;
-          loadSectionTracks(sec.id);
+          const cached = browse.sectionCache && browse.sectionCache.get(key);
+          if (cached) {
+            browse.tracks = cached.tracks.slice();
+            browse.albums = cached.albums.slice();
+            browse.continuation = cached.continuation;
+            browse.selected.clear();
+            browse.loading = false;
+            browse.continuationLoading = false;
+            renderYtmArtistPage();
+          } else {
+            loadSectionTracks(sec.id, null, sec.params);
+          }
         });
         row.appendChild(btn);
       });
@@ -1230,21 +1308,64 @@
     }
 
     if (browse.loading) {
+      if (body.classList) body.classList.remove('srch-selecting');
       const box = el('div', 'srch-none');
-      box.appendChild(el('h2', null, 'Loading tracks\u2026'));
-      box.appendChild(el('p', null, 'Fetching catalog for ' + artist.name + '.'));
+      box.appendChild(el('h2', null, browse.album ? 'Loading album\u2026' : 'Loading tracks\u2026'));
+      box.appendChild(el('p', null, 'Fetching catalog for ' + (browse.album ? browse.album.title : artist.name) + '.'));
       body.appendChild(box);
       return;
     }
 
-    if (!browse.tracks || !browse.tracks.length) {
+    const hasTracks = browse.tracks && browse.tracks.length > 0;
+    const hasAlbums = !browse.album && browse.albums && browse.albums.length > 0;
+
+    if (!hasTracks && !hasAlbums) {
+      if (body.classList) body.classList.remove('srch-selecting');
       const box = el('div', 'srch-none');
-      box.appendChild(el('h2', null, 'No tracks found'));
-      box.appendChild(el('p', null, 'This section does not have any tracks available.'));
+      box.appendChild(el('h2', null, 'Nothing found'));
+      box.appendChild(el('p', null, 'This section does not have any items available.'));
       body.appendChild(box);
       return;
     }
 
+    if (hasAlbums && !hasTracks) {
+      if (body.classList) body.classList.remove('srch-selecting');
+      const grid = el('div', 'srch-album-grid');
+      browse.albums.forEach((al, i) => {
+        const card = el('button', 'srch-album-card');
+        card.type = 'button';
+        if (al.coverUrl) {
+          const img = el('img', 'srch-album-cover');
+          img.src = al.coverUrl;
+          img.alt = al.title;
+          card.appendChild(img);
+        } else {
+          card.appendChild(cover('', i, 'i-moon-music', 'srch-album-cover'));
+        }
+        card.appendChild(el('span', 'srch-album-title', al.title));
+        if (al.subtitle) card.appendChild(el('span', 'srch-album-sub', al.subtitle));
+        card.addEventListener('click', () => {
+          browse.album = al;
+          loadSectionTracks(al.id, null, al.params);
+        });
+        grid.appendChild(card);
+      });
+      body.appendChild(grid);
+
+      if (browse.continuation) {
+        const loadMoreBtn = el('button', 'srch-load-more', browse.continuationLoading ? 'Loading more\u2026' : 'Load more');
+        loadMoreBtn.type = 'button';
+        loadMoreBtn.disabled = browse.continuationLoading;
+        loadMoreBtn.addEventListener('click', () => {
+          loadSectionTracks(browse.activeSection.id, browse.continuation, browse.activeSection.params);
+        });
+        body.appendChild(loadMoreBtn);
+      }
+      if (preserveScroll && view) view.scrollTop = prevScroll;
+      return;
+    }
+
+    if (body.classList) body.classList.add('srch-selecting');
     const tracksContainer = el('div', 'srch-tracks-list');
     browse.tracks.forEach((tr, i) => {
       tracksContainer.appendChild(ytmTrackRow(tr, i, true));
@@ -1256,7 +1377,8 @@
       loadMoreBtn.type = 'button';
       loadMoreBtn.disabled = browse.continuationLoading;
       loadMoreBtn.addEventListener('click', () => {
-        loadSectionTracks(browse.activeSection.id, browse.continuation);
+        const target = browse.album || browse.activeSection;
+        loadSectionTracks(target.id, browse.continuation, target.params);
       });
       body.appendChild(loadMoreBtn);
     }
@@ -1289,23 +1411,21 @@
         ? browse.tracks.filter((t) => browse.selected.has(t.videoId))
         : browse.tracks;
       if (!targets.length) return;
-      const folder = artist.name || 'Songs';
-      showToast('Downloading ' + targets.length + ' songs to Unsorted (see the Download tab)');
-      const bridge = root.AndroidBridge || (root.window && root.window.AndroidBridge);
-      if (bridge && bridge.ytmBulkDownload) {
-        const jobId = 'bulk_' + Date.now();
-        bridge.ytmBulkDownload(JSON.stringify(targets), folder, jobId);
-      }
+      const folder = (browse.album && browse.album.title) || artist.name || 'Songs';
+      const noun = targets.length === 1 ? '1 song' : targets.length + ' songs';
+      startBulk(targets, folder, 'Downloading ' + noun + ' to Unsorted (see the Download tab)');
     });
     stickyBarEl.appendChild(dlBtn);
     body.appendChild(stickyBarEl);
     updateStickyBar();
+    if (preserveScroll && view) view.scrollTop = prevScroll;
   }
 
   /* ---- Page callbacks invoked by MainActivity / native ---- */
 
   root.onYtmSearch = function (jobId, status, payload) {
     if (jobId !== activeYtmJobId) return;
+    activeYtmJobId = null;
     if (status === 'SESSION_EXPIRED') {
       showSessionExpired(payload);
       return;
@@ -1316,7 +1436,7 @@
     }
     try {
       const data = typeof payload === 'string' ? JSON.parse(payload) : payload;
-      const term = input.value.trim().slice(1).trim();
+      const term = activeYtmTerm || input.value.trim().slice(1).trim();
       if (term) ytmCache.set(term.toLowerCase(), data);
       displayYtmData(term, data);
     } catch (e) {
@@ -1336,10 +1456,12 @@
     if (jobId !== activeYtmJobId) return;
     if (!browse || browse.kind !== 'ytm-artist') return;
     if (status === 'SESSION_EXPIRED') {
+      activeYtmJobId = null;
       showSessionExpired(payload);
       return;
     }
     if (status !== 'OK') {
+      activeYtmJobId = null;
       showYtmError('Failed to load artist sections');
       return;
     }
@@ -1348,12 +1470,14 @@
       browse.sections = sections;
       if (sections.length) {
         browse.activeSection = sections[0];
-        loadSectionTracks(sections[0].id);
+        loadSectionTracks(sections[0].id, null, sections[0].params);
       } else {
+        activeYtmJobId = null;
         browse.loading = false;
         renderYtmArtistPage();
       }
     } catch (e) {
+      activeYtmJobId = null;
       showYtmError('Error loading sections');
     }
   };
@@ -1361,6 +1485,7 @@
   root.onYtmSectionTracks = function (jobId, status, payload) {
     if (jobId !== activeYtmJobId) return;
     if (!browse || browse.kind !== 'ytm-artist') return;
+    activeYtmJobId = null;
     if (status === 'SESSION_EXPIRED') {
       showSessionExpired(payload);
       return;
@@ -1371,15 +1496,25 @@
     }
     try {
       const page = typeof payload === 'string' ? JSON.parse(payload) : payload;
-      if (browse.continuationLoading) {
+      const wasContinuation = !!browse.continuationLoading;
+      if (wasContinuation) {
         browse.tracks = browse.tracks.concat(page.tracks || []);
+        browse.albums = (browse.albums || []).concat(page.albums || []);
         browse.continuationLoading = false;
       } else {
         browse.tracks = page.tracks || [];
+        browse.albums = page.albums || [];
       }
       browse.continuation = page.continuation || null;
       browse.loading = false;
-      renderYtmArtistPage();
+      if (!browse.album && browse.activeSection && browse.sectionCache) {
+        browse.sectionCache.set(sectionKey(browse.activeSection), {
+          tracks: browse.tracks.slice(),
+          albums: browse.albums.slice(),
+          continuation: browse.continuation
+        });
+      }
+      renderYtmArtistPage(wasContinuation);
     } catch (e) {
       showYtmError('Error parsing tracks');
     }
@@ -1432,6 +1567,10 @@
       return;
     }
 
+    activeYtmJobId = null;
+    activeYtmQuery = '';
+    activeYtmTerm = '';
+
     if (browse && browse.kind === 'ytm-artist') {
       browse = null;
       if (body && body.classList) body.classList.remove('srch-selecting');
@@ -1443,9 +1582,25 @@
     renderResults(q);
   }
 
+  // Re-opening or peeking at the Search tab refreshes local results, without blowing away an active @ online search.
+  function refreshOnShow() {
+    const q = input.value.trim();
+    if (q.startsWith('@')) {
+      const state = body.getAttribute('data-state') || '';
+      if (browse && browse.kind === 'ytm-artist') return;
+      const term = q.slice(1).trim();
+      if (term && activeYtmQuery === term && (state === 'ytm-results' || state === 'ytm-loading' || state === 'ytm-error' || state === 'ytm-session-expired')) {
+        return;
+      }
+    }
+    run();
+  }
+
   input.addEventListener('input', () => {
     clearTimeout(timer);
-    timer = setTimeout(run, 90);
+    const q = input.value.trim();
+    const delay = (q.startsWith('@') && q.length > 1) ? 420 : 90;
+    timer = setTimeout(run, delay);
   });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -1457,7 +1612,7 @@
     }
   });
   if (clearBtn) {
-    clearBtn.addEventListener('click', () => { input.value = ''; filter = 'all'; run(); input.focus(); });
+    clearBtn.addEventListener('click', () => { clearTimeout(timer); browse = null; input.value = ''; filter = 'all'; run(); input.focus(); });
   }
   if (chipsEl) {
     chipsEl.addEventListener('click', (e) => {
@@ -1470,12 +1625,12 @@
 
   // Each time the tab is opened (or swiped into view), refresh it (new playlists, new recent searches, liked hearts).
   if (panel && typeof MutationObserver === 'function') {
-    new MutationObserver(() => { if (panel.getAttribute('data-view') === 'search') run(); })
+    new MutationObserver(() => { if (panel.getAttribute('data-view') === 'search') refreshOnShow(); })
       .observe(panel, { attributes: true, attributeFilter: ['data-view'] });
   }
   if (panel && panel.addEventListener) {
     panel.addEventListener('sp-view-peek', (e) => {
-      if (e && e.detail && e.detail.view === 'search') run();
+      if (e && e.detail && e.detail.view === 'search') refreshOnShow();
     });
   }
   run();

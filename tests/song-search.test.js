@@ -384,6 +384,87 @@ check('tapping an artist opens discography, loads sections and tracks, and allow
   assert.strictEqual(p.body.attrs['data-state'], 'ytm-results');
 });
 
+check('albums and singles sharing browseId use params, open album tracks, and step back cleanly', () => {
+  const p = makePage();
+  const calls = [];
+  let lastJob = null;
+  p.sandbox.AndroidBridge = {
+    ytmSearch: (q, jobId) => {
+      p.sandbox.onYtmSearch(jobId, 'OK', JSON.stringify({
+        artists: [{ name: 'Queen', id: 'UC_q', avatarUrl: '' }],
+        tracks: []
+      }));
+    },
+    ytmArtistSections: (artistId, jobId) => {
+      p.sandbox.onYtmArtistSections(jobId, 'OK', JSON.stringify([
+        { title: 'Albums', id: 'MPAD_shared', type: 'albums', params: 'pAlbums' },
+        { title: 'Singles & EPs', id: 'MPAD_shared', type: 'singles', params: 'pSingles' }
+      ]));
+    },
+    ytmSectionTracksParams: (secId, params, cont, jobId) => {
+      calls.push([secId, params]);
+      lastJob = jobId;
+    },
+    ytmSectionTracks: (secId, cont, jobId) => {
+      calls.push([secId, '']);
+      lastJob = jobId;
+    }
+  };
+
+  p.type('@Queen');
+  p.click(p.byClass('srch-row')[0]);
+  assert.deepStrictEqual(calls[0], ['MPAD_shared', 'pAlbums']);
+
+  p.sandbox.onYtmSectionTracks(lastJob, 'OK', JSON.stringify({
+    tracks: [],
+    albums: [{ title: 'Greatest Hits', subtitle: 'Album • 1981', id: 'MPREb_gh', params: null, coverUrl: '' }],
+    continuation: null
+  }));
+
+  // Switch to Singles & EPs even though id is the same MPAD_shared
+  const chips = p.byClass('srch-chip-btn');
+  p.click(chips[1]);
+  assert.deepStrictEqual(calls[1], ['MPAD_shared', 'pSingles']);
+  p.sandbox.onYtmSectionTracks(lastJob, 'OK', JSON.stringify({
+    tracks: [],
+    albums: [{ title: 'Radio Single', subtitle: 'Single • 1984', id: 'MPREb_rs', params: null, coverUrl: '' }],
+    continuation: null
+  }));
+
+  // Open album -> loads album tracks -> Back returns to Singles grid -> Back returns to search results
+  const albumCard = p.byClass('srch-album-card')[0];
+  p.click(albumCard);
+  assert.deepStrictEqual(calls[2], ['MPREb_rs', '']);
+  p.sandbox.onYtmSectionTracks(lastJob, 'OK', JSON.stringify({
+    tracks: [{ title: 'Radio Ga Ga', artist: 'Queen', album: 'Radio Single', duration: '5:48', videoId: 'v1', coverUrl: '' }],
+    albums: [],
+    continuation: null
+  }));
+  assert.strictEqual(p.byClass('srch-row').length, 1);
+
+  assert.strictEqual(p.sandbox.SongSearch.back(), true);
+  assert.strictEqual(p.byClass('srch-album-card').length, 1, 'first back restores artist section grid');
+  assert.strictEqual(p.sandbox.SongSearch.back(), true);
+  assert.strictEqual(p.body.attrs['data-state'], 'ytm-results', 'second back returns to YTM search results');
+});
+
+check('clearing search cancels pending ytmSearch callback so late results do not hijack empty screen', () => {
+  const p = makePage();
+  let pendingJob = null;
+  p.sandbox.AndroidBridge = {
+    ytmSearch: (q, jobId) => { pendingJob = jobId; }
+  };
+  p.type('@Queen');
+  assert.strictEqual(p.body.attrs['data-state'], 'ytm-loading');
+  p.click(p.dom.byId['srch-clear']);
+  assert.strictEqual(p.body.attrs['data-state'], 'empty');
+  p.sandbox.onYtmSearch(pendingJob, 'OK', JSON.stringify({
+    artists: [{ name: 'Queen', id: 'UC_q', avatarUrl: '' }],
+    tracks: []
+  }));
+  assert.strictEqual(p.body.attrs['data-state'], 'empty');
+});
+
 /* ---------------------------------------------------------------- the page structure */
 const body = HTML.slice(HTML.indexOf('<body'));
 

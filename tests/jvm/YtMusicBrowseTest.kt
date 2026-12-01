@@ -46,6 +46,7 @@ fun main() {
     check("section-tracks.json exists", tracksFixture.isFile)
     val page = YtMusicBrowse.parseTracks(tracksFixture.readText(Charsets.UTF_8))
     check("parsed 100+ tracks from Songs section", page.tracks.size >= 100)
+    check("section-tracks extracts continuationItemRenderer token", !page.continuation.isNullOrBlank())
 
     val firstTrack = page.tracks.firstOrNull()
     check("first track is Bohemian Rhapsody", firstTrack?.title == "Bohemian Rhapsody")
@@ -91,6 +92,161 @@ fun main() {
 
     val secJson = YtMusicBrowse.sectionToJson(YtMusicBrowse.Section("Songs", "VLSongs", "songs"))
     check("sectionToJson has id", secJson.contains(""""id":"VLSongs""""))
+    check("Albums and Singles have distinct params", albumsSec?.params != null && singlesSec?.params != null && albumsSec.params != singlesSec.params)
+    check("non-music podcast episodes section skipped", sections.none { it.title.contains("episodes", ignoreCase = true) })
+
+    // 7. General search "Song • Artist" & Top Result & DidYouMean fixes
+    val generalSample = """
+    {
+      "contents": {
+        "tabbedSearchResultsRenderer": {
+          "tabs": [{
+            "tabRenderer": {
+              "content": {
+                "sectionListRenderer": {
+                  "contents": [
+                    {
+                      "itemSectionRenderer": {
+                        "contents": [{
+                          "showingResultsForRenderer": {
+                            "correctedQuery": { "runs": [{"text": "Taylor "}, {"text": "Swift"}] }
+                          }
+                        }]
+                      }
+                    },
+                    {
+                      "musicCardShelfRenderer": {
+                        "title": { "runs": [{"text": "Love Story"}] },
+                        "subtitle": {
+                          "runs": [
+                            {"text": "Song"},
+                            {"text": " • "},
+                            {"text": "Taylor Swift", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCqEC", "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_ARTIST"}}}}},
+                            {"text": " • "},
+                            {"text": "Fearless", "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_1", "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_ALBUM"}}}}},
+                            {"text": " • "},
+                            {"text": "3:55"}
+                          ]
+                        },
+                        "onTap": { "watchEndpoint": { "videoId": "vidTop1" } }
+                      }
+                    },
+                    {
+                      "musicShelfRenderer": {
+                        "title": { "runs": [{"text": "Songs"}] },
+                        "contents": [{
+                          "musicResponsiveListItemRenderer": {
+                            "playlistItemData": { "videoId": "vidSong1" },
+                            "flexColumns": [
+                              { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{"text": "Style"}] } } },
+                              { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [
+                                {"text": "Song"},
+                                {"text": " • "},
+                                {"text": "Taylor Swift", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCqEC", "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_ARTIST"}}}}},
+                                {"text": " • "},
+                                {"text": "1989", "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_2", "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_ALBUM"}}}}},
+                                {"text": " • "},
+                                {"text": "3:51"}
+                              ] } } }
+                            ]
+                          }
+                        }]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }]
+        }
+      }
+    }
+    """.trimIndent()
+    val parsedSample = YtMusicBrowse.parseGeneralSearch(generalSample)
+    check("multi-run didYouMean inside itemSectionRenderer.contents parsed", parsedSample.didYouMean == "Taylor Swift")
+    check("top card song gets real artist not Song", parsedSample.tracks.firstOrNull { it.videoId == "vidTop1" }?.artist == "Taylor Swift")
+    check("top card song gets album and duration", parsedSample.tracks.firstOrNull { it.videoId == "vidTop1" }?.let { it.album == "Fearless" && it.duration == "3:55" } == true)
+    check("shelf song gets real artist not Song", parsedSample.tracks.firstOrNull { it.videoId == "vidSong1" }?.artist == "Taylor Swift")
+
+    // 8. Discography grid (albums) & album tracklist (musicShelfRenderer + fixedColumns)
+    val gridJson = """
+    {
+      "contents": {
+        "singleColumnBrowseResultsRenderer": {
+          "tabs": [{
+            "tabRenderer": {
+              "content": {
+                "sectionListRenderer": {
+                  "contents": [{
+                    "gridRenderer": {
+                      "items": [{
+                        "musicTwoRowItemRenderer": {
+                          "title": { "runs": [{"text": "A Night At The Opera"}] },
+                          "subtitle": { "runs": [{"text": "Album"}, {"text": " • "}, {"text": "1975"}] },
+                          "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_opera" } }
+                        }
+                      }]
+                    }
+                  }]
+                }
+              }
+            }
+          }]
+        }
+      }
+    }
+    """.trimIndent()
+    val albumsPage = YtMusicBrowse.parseTracks(gridJson)
+    check("gridRenderer parses album item", albumsPage.albums.size == 1 && albumsPage.albums[0].id == "MPREb_opera")
+
+    val albumTracksJson = """
+    {
+      "contents": {
+        "twoColumnBrowseResultsRenderer": {
+          "tabs": [{
+            "tabRenderer": {
+              "content": {
+                "sectionListRenderer": {
+                  "contents": [{
+                    "musicResponsiveHeaderRenderer": {
+                      "title": { "runs": [{"text": "A Night At The Opera"}] },
+                      "straplineTextOne": { "runs": [{"text": "Queen", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCq", "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_ARTIST"}}}}}] }
+                    }
+                  }]
+                }
+              }
+            }
+          }],
+          "secondaryContents": {
+            "sectionListRenderer": {
+              "contents": [{
+                "musicShelfRenderer": {
+                  "contents": [{
+                    "musicResponsiveListItemRenderer": {
+                      "playlistItemData": { "videoId": "v_death" },
+                      "flexColumns": [
+                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{"text": "Death on Two Legs"}] } } }
+                      ],
+                      "fixedColumns": [
+                        { "musicResponsiveListItemFixedColumnRenderer": { "text": { "runs": [{"text": "3:43"}] } } }
+                      ]
+                    }
+                  }]
+                }
+              }]
+            }
+          }
+        }
+      }
+    }
+    """.trimIndent()
+    val albumPage = YtMusicBrowse.parseTracks(albumTracksJson)
+    check("album musicShelfRenderer parses track with header artist/album and fixedColumns duration",
+        albumPage.tracks.size == 1 &&
+        albumPage.tracks[0].artist == "Queen" &&
+        albumPage.tracks[0].album == "A Night At The Opera" &&
+        albumPage.tracks[0].duration == "3:43"
+    )
 
     if (failures > 0) {
         println("$failures checks failed")

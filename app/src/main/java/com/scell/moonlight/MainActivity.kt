@@ -617,7 +617,7 @@ class MainActivity : ComponentActivity() {
         webView.settings.mediaPlaybackRequiresUserGesture = false
         // Artist pictures and song covers in online search (index.html's img-src lists the same hosts).
         fun isCoverHost(host: String?): Boolean =
-            host != null && listOf(".googleusercontent.com", ".ggpht.com", ".ytimg.com").any { host.endsWith(it) }
+            host != null && listOf("googleusercontent.com", "ggpht.com", "ytimg.com").any { host == it || host.endsWith(".$it") }
         webView.webViewClient = object : WebViewClient() {
             // The only page this WebView may show is the app itself. A link
             // the user taps that points at http/https goes to the external
@@ -1363,128 +1363,79 @@ class MainActivity : ComponentActivity() {
 
         // --- YouTube Music Artist & Song Browse / Search Bridge ---
 
-        @JavascriptInterface
-        fun ytmSearch(query: String, jobId: String) {
+        private fun executeYtm(
+            callbackName: String,
+            jobId: String,
+            fallbackError: String,
+            block: (YtMusicAuth.Result.Success?) -> String
+        ) {
             ytmExecutor.execute {
                 try {
                     val auth = YtMusicAuth.buildHeaders(filesDir)
                     if (auth is YtMusicAuth.Result.Failure.SessionExpired) {
                         runOnUiThread {
-                            callPage("onYtmSearch", JSONObject.quote(jobId) + ", " + JSONObject.quote("SESSION_EXPIRED") + ", " + JSONObject.quote(auth.message))
+                            callPage(callbackName, JSONObject.quote(jobId) + ", " + JSONObject.quote("SESSION_EXPIRED") + ", " + JSONObject.quote(auth.message))
                         }
                         return@execute
                     }
                     val authSuccess = auth as? YtMusicAuth.Result.Success
-                    val result = YtMusicBrowse.search(query, authSuccess)
-                    val json = YtMusicBrowse.searchResultToJson(result)
+                    val json = block(authSuccess)
                     runOnUiThread {
-                        callPage("onYtmSearch", JSONObject.quote(jobId) + ", " + JSONObject.quote("OK") + ", " + JSONObject.quote(json))
+                        callPage(callbackName, JSONObject.quote(jobId) + ", " + JSONObject.quote("OK") + ", " + JSONObject.quote(json))
+                    }
+                } catch (e: YtMusicBrowse.SessionExpiredException) {
+                    runOnUiThread {
+                        callPage(callbackName, JSONObject.quote(jobId) + ", " + JSONObject.quote("SESSION_EXPIRED") + ", " + JSONObject.quote(e.message ?: "YouTube sign-in required"))
                     }
                 } catch (e: Exception) {
                     runOnUiThread {
-                        callPage("onYtmSearch", JSONObject.quote(jobId) + ", " + JSONObject.quote("ERROR") + ", " + JSONObject.quote(e.message ?: "Search failed"))
+                        callPage(callbackName, JSONObject.quote(jobId) + ", " + JSONObject.quote("ERROR") + ", " + JSONObject.quote(e.message ?: fallbackError))
                     }
                 }
+            }
+        }
+
+        @JavascriptInterface
+        fun ytmSearch(query: String, jobId: String) {
+            executeYtm("onYtmSearch", jobId, "Search failed") { auth ->
+                YtMusicBrowse.searchResultToJson(YtMusicBrowse.search(query, auth))
             }
         }
 
         @JavascriptInterface
         fun ytmSearchArtist(query: String, jobId: String) {
-            ytmExecutor.execute {
-                try {
-                    val auth = YtMusicAuth.buildHeaders(filesDir)
-                    if (auth is YtMusicAuth.Result.Failure.SessionExpired) {
-                        runOnUiThread {
-                            callPage("onYtmSearchArtist", JSONObject.quote(jobId) + ", " + JSONObject.quote("SESSION_EXPIRED") + ", " + JSONObject.quote(auth.message))
-                        }
-                        return@execute
-                    }
-                    val authSuccess = auth as? YtMusicAuth.Result.Success
-                    val artists = YtMusicBrowse.searchArtist(query, authSuccess)
-                    val json = YtMusicBrowse.artistsToJson(artists)
-                    runOnUiThread {
-                        callPage("onYtmSearchArtist", JSONObject.quote(jobId) + ", " + JSONObject.quote("OK") + ", " + JSONObject.quote(json))
-                    }
-                } catch (e: Exception) {
-                    runOnUiThread {
-                        callPage("onYtmSearchArtist", JSONObject.quote(jobId) + ", " + JSONObject.quote("ERROR") + ", " + JSONObject.quote(e.message ?: "Artist search failed"))
-                    }
-                }
+            executeYtm("onYtmSearchArtist", jobId, "Artist search failed") { auth ->
+                YtMusicBrowse.artistsToJson(YtMusicBrowse.searchArtist(query, auth))
             }
         }
 
         @JavascriptInterface
         fun ytmSearchSongs(query: String, jobId: String) {
-            ytmExecutor.execute {
-                try {
-                    val auth = YtMusicAuth.buildHeaders(filesDir)
-                    if (auth is YtMusicAuth.Result.Failure.SessionExpired) {
-                        runOnUiThread {
-                            callPage("onYtmSearchSongs", JSONObject.quote(jobId) + ", " + JSONObject.quote("SESSION_EXPIRED") + ", " + JSONObject.quote(auth.message))
-                        }
-                        return@execute
-                    }
-                    val authSuccess = auth as? YtMusicAuth.Result.Success
-                    val tracks = YtMusicBrowse.searchSongs(query, authSuccess)
-                    val json = YtMusicBrowse.tracksToJson(tracks)
-                    runOnUiThread {
-                        callPage("onYtmSearchSongs", JSONObject.quote(jobId) + ", " + JSONObject.quote("OK") + ", " + JSONObject.quote(json))
-                    }
-                } catch (e: Exception) {
-                    runOnUiThread {
-                        callPage("onYtmSearchSongs", JSONObject.quote(jobId) + ", " + JSONObject.quote("ERROR") + ", " + JSONObject.quote(e.message ?: "Songs search failed"))
-                    }
-                }
+            executeYtm("onYtmSearchSongs", jobId, "Songs search failed") { auth ->
+                YtMusicBrowse.tracksToJson(YtMusicBrowse.searchSongs(query, auth))
             }
         }
 
         @JavascriptInterface
         fun ytmArtistSections(artistId: String, jobId: String) {
-            ytmExecutor.execute {
-                try {
-                    val auth = YtMusicAuth.buildHeaders(filesDir)
-                    if (auth is YtMusicAuth.Result.Failure.SessionExpired) {
-                        runOnUiThread {
-                            callPage("onYtmArtistSections", JSONObject.quote(jobId) + ", " + JSONObject.quote("SESSION_EXPIRED") + ", " + JSONObject.quote(auth.message))
-                        }
-                        return@execute
-                    }
-                    val authSuccess = auth as? YtMusicAuth.Result.Success
-                    val sections = YtMusicBrowse.artistSections(artistId, authSuccess)
-                    val json = YtMusicBrowse.sectionsToJson(sections)
-                    runOnUiThread {
-                        callPage("onYtmArtistSections", JSONObject.quote(jobId) + ", " + JSONObject.quote("OK") + ", " + JSONObject.quote(json))
-                    }
-                } catch (e: Exception) {
-                    runOnUiThread {
-                        callPage("onYtmArtistSections", JSONObject.quote(jobId) + ", " + JSONObject.quote("ERROR") + ", " + JSONObject.quote(e.message ?: "Fetching sections failed"))
-                    }
-                }
+            executeYtm("onYtmArtistSections", jobId, "Fetching sections failed") { auth ->
+                YtMusicBrowse.sectionsToJson(YtMusicBrowse.artistSections(artistId, auth))
             }
         }
 
         @JavascriptInterface
         fun ytmSectionTracks(sectionId: String, continuation: String, jobId: String) {
-            ytmExecutor.execute {
-                try {
-                    val auth = YtMusicAuth.buildHeaders(filesDir)
-                    if (auth is YtMusicAuth.Result.Failure.SessionExpired) {
-                        runOnUiThread {
-                            callPage("onYtmSectionTracks", JSONObject.quote(jobId) + ", " + JSONObject.quote("SESSION_EXPIRED") + ", " + JSONObject.quote(auth.message))
-                        }
-                        return@execute
-                    }
-                    val authSuccess = auth as? YtMusicAuth.Result.Success
-                    val page = YtMusicBrowse.sectionTracks(sectionId, continuation.ifBlank { null }, authSuccess)
-                    val json = YtMusicBrowse.tracksPageToJson(page)
-                    runOnUiThread {
-                        callPage("onYtmSectionTracks", JSONObject.quote(jobId) + ", " + JSONObject.quote("OK") + ", " + JSONObject.quote(json))
-                    }
-                } catch (e: Exception) {
-                    runOnUiThread {
-                        callPage("onYtmSectionTracks", JSONObject.quote(jobId) + ", " + JSONObject.quote("ERROR") + ", " + JSONObject.quote(e.message ?: "Fetching tracks failed"))
-                    }
-                }
+            executeYtm("onYtmSectionTracks", jobId, "Fetching tracks failed") { auth ->
+                YtMusicBrowse.tracksPageToJson(YtMusicBrowse.sectionTracks(sectionId, continuation.ifBlank { null }, auth))
+            }
+        }
+
+        @JavascriptInterface
+        fun ytmSectionTracksParams(sectionId: String, params: String, continuation: String, jobId: String) {
+            executeYtm("onYtmSectionTracks", jobId, "Fetching tracks failed") { auth ->
+                YtMusicBrowse.tracksPageToJson(
+                    YtMusicBrowse.sectionTracks(sectionId, continuation.ifBlank { null }, auth, params.ifBlank { null })
+                )
             }
         }
 
@@ -2290,6 +2241,7 @@ class MainActivity : ComponentActivity() {
     // file's tags (keyed by path + size + modified time) so unchanged files
     // are not parsed again on the next launch.
     @Volatile private var audioScanRunning = false
+    @Volatile private var audioScanPending = false
     @Volatile private var jsWantsAudio = false
     @Volatile private var audioScanJson: String? = null
     @Volatile private var audioScanAt = 0L
@@ -2369,8 +2321,12 @@ class MainActivity : ComponentActivity() {
      *     standalone-track.mp3      -> no playlist
      */
     private fun runAudioScan() {
-        if (audioScanRunning) return
+        if (audioScanRunning) {
+            audioScanPending = true
+            return
+        }
         audioScanRunning = true
+        audioScanPending = false
         Thread {
             try {
                 if (!hasStoragePermission()) {
@@ -2435,9 +2391,11 @@ class MainActivity : ComponentActivity() {
                 audioScanRunning = false
 
                 runOnUiThread { if (jsWantsAudio) deliverAudioList(json) }
+                if (audioScanPending) runAudioScan()
             } catch (e: Exception) {
                 audioScanRunning = false
                 if (jsWantsAudio) runOnUiThread { notifyError("Could not scan /storage/emulated/0/Novel/Audio: ${e.message}") }
+                if (audioScanPending) runAudioScan()
             }
         }.start()
     }

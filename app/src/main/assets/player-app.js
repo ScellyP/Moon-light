@@ -171,6 +171,10 @@
     }
     // A Search category / album / genre page: Back returns to the Search landing page first.
     if (panel.getAttribute('data-view') === 'search' && window.SongSearch && window.SongSearch.back && window.SongSearch.back()) return true;
+    if (panel.getAttribute('data-view') === 'download' && window.DownloadQueue && window.DownloadQueue.isSorterOpen && window.DownloadQueue.isSorterOpen()) {
+      window.DownloadQueue.closeSorter();
+      return true;
+    }
     if (panel.getAttribute('data-view') !== 'library' && window.SpotifyUI && window.SpotifyUI.setView) {
       window.SpotifyUI.setView('library');
       return true;
