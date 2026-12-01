@@ -120,7 +120,7 @@
     jump(first);
   }
 
-  var STEP = 168;          // card width + gap (index.html .dlq-card / .dlq-strip)
+  var STEP = 216;          // card width + gap (index.html .dlq-card / .dlq-strip)
   var current = 0;
   var total = 0;           // how many playlists there are (the strip repeats them)
   var first = 0;
