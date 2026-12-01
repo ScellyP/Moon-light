@@ -957,34 +957,6 @@
     body.appendChild(box);
   }
 
-  function renderYtmEmpty() {
-    activeYtmJobId = null;
-    activeYtmQuery = '';
-    activeYtmTerm = '';
-    body.replaceChildren();
-    body.setAttribute('data-state', 'ytm-empty');
-    if (chipsEl) chipsEl.hidden = true;
-
-    const box = el('div', 'srch-none');
-    box.appendChild(el('h2', null, 'Search YouTube Music'));
-    box.appendChild(el('p', null, 'Type @artist to browse an artist’s discography & songs, or type @song to find and download songs online.'));
-
-    const suggestions = el('div', 'srch-chips-row');
-    suggestions.style.justifyContent = 'center';
-    suggestions.style.marginTop = '16px';
-    ['@Taylor Swift', '@Queen', '@The Beatles', '@Billie Eilish'].forEach((name) => {
-      const btn = el('button', 'srch-chip-btn', name);
-      btn.type = 'button';
-      btn.addEventListener('click', () => {
-        input.value = name;
-        run();
-      });
-      suggestions.appendChild(btn);
-    });
-    box.appendChild(suggestions);
-    body.appendChild(box);
-  }
-
   function renderYtmResults(term) {
     if (chipsEl) chipsEl.hidden = true;
     activeYtmQuery = term;
@@ -1551,7 +1523,10 @@
       }
       const term = q.slice(1).trim();
       if (!term) {
-        renderYtmEmpty();
+        activeYtmJobId = null;
+        activeYtmQuery = '';
+        activeYtmTerm = '';
+        renderEmpty();
       } else {
         renderYtmResults(term);
       }

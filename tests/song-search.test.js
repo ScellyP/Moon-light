@@ -267,14 +267,12 @@ check('the song being played is marked', () => {
   assert.ok(p.byClass('srch-row').find((r) => r.getAttribute('data-id') === '/a/2.mp3').classList.contains('playing'));
 });
 
-check('typing @ with empty query renders YTM search guidance and suggestion chips', () => {
+check('typing @ with empty query keeps normal empty search screen without artist suggestion chips', () => {
   const p = makePage();
   p.type('@');
-  assert.strictEqual(p.body.attrs['data-state'], 'ytm-empty');
-  assert.ok(/Search YouTube Music/.test(p.body.textContent));
-  const chips = p.byClass('srch-chip-btn');
-  assert.ok(chips.length >= 4);
-  assert.strictEqual(chips[0].textContent, '@Taylor Swift');
+  assert.strictEqual(p.body.attrs['data-state'], 'empty');
+  assert.strictEqual(p.byClass('srch-chip-btn').length, 0);
+  assert.ok(!/Taylor Swift/.test(p.body.textContent));
 });
 
 check('typing @Queen calls AndroidBridge.ytmSearch and renders DidYouMean, artists and songs', () => {
