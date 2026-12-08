@@ -339,6 +339,40 @@ class SongLibrary(
         }
     }
 
+    /** Renames a playlist made in the app (source "user"). False when the name is empty, taken, or the playlist follows a folder. */
+    @Synchronized
+    fun rename(old: String, new: String): Boolean {
+        val m = findByName(old) ?: return false
+        if (m.optString("source") != "user") return false
+        val clean = new.trim().take(60)
+        if (clean.isEmpty()) return false
+        val other = findByName(clean)
+        if (other != null && other.optString("id") != m.optString("id")) return false
+        m.put("name", clean)
+        return save(m, overwrite = true)
+    }
+
+    @Synchronized
+    fun setDescription(name: String, text: String): Boolean {
+        val m = findByName(name) ?: return false
+        m.put("description", text.trim().take(500))
+        return save(m, overwrite = true)
+    }
+
+    /** Puts the playlist's songs in the order of [refs]; any song not named keeps its place at the end. */
+    @Synchronized
+    fun reorder(name: String, refs: List<String>): Boolean {
+        val m = findByName(name) ?: return false
+        val songs = m.optJSONArray("songs") ?: return false
+        val byRef = LinkedHashMap<String, JSONObject>()
+        for (i in 0 until songs.length()) songs.optJSONObject(i)?.let { byRef[it.optString("ref")] = it }
+        val out = JSONArray()
+        for (r in refs) byRef.remove(r)?.let { out.put(it) }
+        for ((_, s) in byRef) out.put(s)
+        m.put("songs", out)
+        return save(m, overwrite = true)
+    }
+
     /**
      * Adds a reference to [ref] at the END of the playlist called [name], creating the playlist when it
      * does not exist. No song file is created, moved or copied. Returns true when the reference is saved

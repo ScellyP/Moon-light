@@ -27,7 +27,7 @@
          songs from the internet. Nothing else in the app uses the network. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- In-app updates (AppUpdater.kt): REQUEST_INSTALL_PACKAGES lets the app install the APK it
+    <!-- In-app updates (AppUpdate.kt): REQUEST_INSTALL_PACKAGES lets the app install the APK it
          downloaded from GitHub (the user still allows "install unknown apps" for it once and
          confirms each install); ACCESS_NETWORK_STATE lets it skip the automatic download on mobile data. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -45,29 +45,43 @@
         android:theme="@style/Theme.Moonlight"
         android:usesCleartextTraffic="false">
 
+        <!-- Stage 0 of the Compose migration: the new native UI is the launcher. The old WebView UI
+             is gone. -->
         <activity
-            android:name=".MainActivity"
+            android:name=".ui.ComposeActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden"
-            android:theme="@style/Theme.Moonlight">
+            android:theme="@style/Theme.Moonlight.Starting">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Links shared from YouTube, a browser or a chat go to the downloader. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+        </activity>
+
+        <!-- Opens .moonlight playlist files (and the ".bin" copy WhatsApp makes of them: the file is judged by its contents). -->
+        <activity
+            android:name=".ui.ImportActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/x-moonlight" />
             </intent-filter>
-            <!-- ACTION_VIEW for .moonlight files: matches content and file schemes,
-                 explicit custom mimeType, generic/stream/text mimeTypes with .moonlight pattern/suffix,
-                 and URIs with no mimeType, priority="100" to be preferred default handler. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
             <intent-filter android:priority="100">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -75,6 +89,7 @@
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:mimeType="application/x-moonlight" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
             <intent-filter android:priority="100">
                 <action android:name="android.intent.action.VIEW" />
@@ -85,19 +100,6 @@
                 <data android:pathPattern=".*\\.moonlight" />
                 <data android:pathSuffix=".moonlight" />
                 <data android:mimeType="*/*" />
-                <data android:mimeType="application/octet-stream" />
-                <data android:mimeType="application/x-moonlight" />
-                <data android:mimeType="text/*" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
-            <intent-filter android:priority="100">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="content" />
-                <data android:host="*" />
-                <data android:pathPattern=".*\\.moonlight" />
-                <data android:pathSuffix=".moonlight" />
             </intent-filter>
             <intent-filter android:priority="100">
                 <action android:name="android.intent.action.VIEW" />
@@ -107,18 +109,6 @@
                 <data android:pathPattern=".*\\.moonlight" />
                 <data android:pathSuffix=".moonlight" />
                 <data android:mimeType="*/*" />
-                <data android:mimeType="application/octet-stream" />
-                <data android:mimeType="application/x-moonlight" />
-                <data android:mimeType="text/*" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
-            <intent-filter android:priority="100">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="file" />
-                <data android:pathPattern=".*\\.moonlight" />
-                <data android:pathSuffix=".moonlight" />
             </intent-filter>
         </activity>
 
@@ -134,13 +124,10 @@
                 android:resource="@xml/share_paths" />
         </provider>
 
-        <!-- Background update check (BackgroundUpdater.kt): about every 6 hours, Wi-Fi only. -->
+        <!-- The update check that runs about every 6 hours while the app is closed (UpdateJobService.kt). -->
         <service
-            android:name=".UpdateJobService"
+            android:name=".player.UpdateJobService"
             android:permission="android.permission.BIND_JOB_SERVICE"
-            android:exported="false" />
-        <receiver
-            android:name=".UpdateInstallReceiver"
             android:exported="false" />
 
         <!-- Podcasts (Podcasts.kt): looks for new videos of the followed channels about every 30 minutes, and the

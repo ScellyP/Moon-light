@@ -21,6 +21,10 @@ import java.net.URLEncoder
  */
 object YtMusicBrowse {
 
+    /** YouTube Music's web client version is a date; very old ones get refused one day, so use yesterday's. */
+    val remixVersion: String
+        get() = "1." + java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date(System.currentTimeMillis() - 86_400_000L)) + ".01.00"
+
     const val SEARCH_URL = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false"
     const val BROWSE_URL = "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false"
     private const val ARTISTS_PARAM = "EgWKAQIgAWoKEAMQBBAJEAoQBQ%3D%3D"
@@ -76,21 +80,21 @@ object YtMusicBrowse {
 
     /** Searches for artists matching [query]. */
     fun searchArtist(query: String, auth: YtMusicAuth.Result.Success? = null): List<Artist> {
-        val payload = """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.20240101.01.00","hl":"en","gl":"US"}},"query":${jsonQuote(query)},"params":"$ARTISTS_PARAM"}"""
+        val payload = """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"${remixVersion}","hl":"en","gl":"US"}},"query":${jsonQuote(query)},"params":"$ARTISTS_PARAM"}"""
         val response = postJson(SEARCH_URL, payload, auth?.headers)
         return parseSearch(response)
     }
 
     /** Searches for songs matching [query]. */
     fun searchSongs(query: String, auth: YtMusicAuth.Result.Success? = null): List<Track> {
-        val payload = """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.20240101.01.00","hl":"en","gl":"US"}},"query":${jsonQuote(query)},"params":"$SONGS_PARAM"}"""
+        val payload = """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"${remixVersion}","hl":"en","gl":"US"}},"query":${jsonQuote(query)},"params":"$SONGS_PARAM"}"""
         val response = postJson(SEARCH_URL, payload, auth?.headers)
         return parseSearchSongs(response)
     }
 
     /** Unified search for both artists and songs matching [query], including spelling correction. */
     fun search(query: String, auth: YtMusicAuth.Result.Success? = null): SearchResult {
-        val payload = """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.20240101.01.00","hl":"en","gl":"US"}},"query":${jsonQuote(query)}}"""
+        val payload = """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"${remixVersion}","hl":"en","gl":"US"}},"query":${jsonQuote(query)}}"""
         // The general search only highlights a few matches (often one artist), so the artists-only and songs-only
         // searches run alongside it and fill in the rest. If one of those two fails, the others still show.
         var artists = emptyList<Artist>()
@@ -117,9 +121,67 @@ object YtMusicBrowse {
 
     /** Retrieves the sections (Songs, Albums, Singles, etc.) for [artistId]. */
     fun artistSections(artistId: String, auth: YtMusicAuth.Result.Success? = null): List<Section> {
-        val payload = """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.20240101.01.00","hl":"en","gl":"US"}},"browseId":${jsonQuote(artistId)}}"""
+        val payload = """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"${remixVersion}","hl":"en","gl":"US"}},"browseId":${jsonQuote(artistId)}}"""
         val response = postJson(BROWSE_URL, payload, auth?.headers)
         return parseSections(response)
+    }
+
+    /** The songs YouTube Music's radio plays after [videoId] (the song itself comes first). Empty when there are none. */
+    fun radio(videoId: String, auth: YtMusicAuth.Result.Success? = null): List<Track> {
+        val payload = """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"${remixVersion}","hl":"en","gl":"US"}},"videoId":${jsonQuote(videoId)},"playlistId":${jsonQuote("RDAMVM$videoId")},"watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"hasPersistentPlaylistPanel":true,"musicVideoType":"MUSIC_VIDEO_TYPE_ATV"}}}"""
+        val root = JsonParser.parse(postJson("https://music.youtube.com/youtubei/v1/next?prettyPrint=false", payload, auth?.headers)) as? Map<*, *> ?: return emptyList()
+        val tab = root.obj("contents")?.obj("singleColumnMusicWatchNextResultsRenderer")?.obj("tabbedRenderer")
+            ?.obj("watchNextTabbedResultsRenderer")?.list("tabs")?.firstObj()
+        val items = tab?.obj("tabRenderer")?.obj("content")?.obj("musicQueueRenderer")?.obj("content")
+            ?.obj("playlistPanelRenderer")?.list("contents") ?: return emptyList()
+        return items.mapNotNull { entry ->
+            val m = entry as? Map<*, *> ?: return@mapNotNull null
+            val r = m.obj("playlistPanelVideoRenderer") ?: m.obj("playlistPanelVideoWrapperRenderer")?.obj("primaryRenderer")?.obj("playlistPanelVideoRenderer")
+                ?: return@mapNotNull null
+            val id = r.str("videoId")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val title = r.obj("title")?.allRunsText() ?: return@mapNotNull null
+            val by = r.obj("longBylineText")?.list("runs")?.mapNotNull { (it as? Map<*, *>)?.str("text")?.trim() }
+                ?.filter { it.isNotEmpty() && it != "•" } ?: emptyList()
+            val cover = (r.obj("thumbnail")?.list("thumbnails")?.lastOrNull() as? Map<*, *>)?.str("url")
+            Track(title, by.firstOrNull() ?: "Unknown", by.getOrNull(1), r.obj("lengthText").firstRunText(), id, cover)
+        }.distinctBy { it.videoId }
+    }
+
+    /** One row of recommendations on YouTube Music's home page ("Quick picks", "Listen again", ...). */
+    data class Shelf(val title: String, val tracks: List<Track>)
+
+    /**
+     * YouTube Music's home page: the shelves that hold playable songs. Personalised when [auth] is a signed-in session,
+     * otherwise the general picks. Albums, playlists and artists in the shelves are left out.
+     */
+    fun homeShelves(auth: YtMusicAuth.Result.Success? = null): List<Shelf> {
+        val payload = """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"${remixVersion}","hl":"en","gl":"US"}},"browseId":"FEmusic_home"}"""
+        val root = JsonParser.parse(postJson(BROWSE_URL, payload, auth?.headers)) as? Map<*, *> ?: return emptyList()
+        val contents = root.obj("contents")?.obj("singleColumnBrowseResultsRenderer")?.list("tabs")
+            .let { (it?.firstOrNull() as? Map<*, *>) }
+            ?.obj("tabRenderer")?.obj("content")?.obj("sectionListRenderer")?.list("contents") ?: return emptyList()
+        val shelves = mutableListOf<Shelf>()
+        for (c in contents) {
+            val carousel = (c as? Map<*, *>)?.obj("musicCarouselShelfRenderer") ?: continue
+            val title = carousel.obj("header")?.obj("musicCarouselShelfBasicHeaderRenderer")?.obj("title")?.allRunsText() ?: continue
+            val tracks = carousel.list("contents").mapNotNull { item ->
+                val m = item as? Map<*, *>
+                parseTrackItem(m) ?: parseTwoRowSong(m?.obj("musicTwoRowItemRenderer"))
+            }.distinctBy { it.videoId }
+            if (tracks.isNotEmpty()) shelves.add(Shelf(title, tracks))
+        }
+        return shelves
+    }
+
+    /** The square cards of the home page: only the ones that open a song or video (a watch endpoint). */
+    private fun parseTwoRowSong(item: Map<*, *>?): Track? {
+        item ?: return null
+        val videoId = item.obj("navigationEndpoint")?.obj("watchEndpoint")?.str("videoId")?.takeIf { it.isNotBlank() } ?: return null
+        val title = item.obj("title")?.allRunsText() ?: return null
+        val parts = item.obj("subtitle")?.list("runs")?.mapNotNull { (it as? Map<*, *>)?.str("text") }
+            ?.map { it.trim() }?.filter { it.isNotEmpty() && it != "•" && it != "Song" && it != "Video" } ?: emptyList()
+        val cover = (item.obj("thumbnailRenderer")?.obj("musicThumbnailRenderer")?.obj("thumbnail")?.list("thumbnails")?.lastOrNull() as? Map<*, *>)?.str("url")
+        return Track(title = title, artist = parts.firstOrNull() ?: "Unknown", album = null, duration = null, videoId = videoId, coverUrl = cover)
     }
 
     /** Loads tracks (or albums/singles) for a given section/playlist/album ID or continuation token. */
@@ -137,9 +199,9 @@ object YtMusicBrowse {
 
         val payload = if (continuation.isNullOrBlank()) {
             val paramsField = if (!params.isNullOrBlank()) ""","params":${jsonQuote(params)}""" else ""
-            """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.20240101.01.00","hl":"en","gl":"US"}},"browseId":${jsonQuote(sectionId)}$paramsField}"""
+            """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"${remixVersion}","hl":"en","gl":"US"}},"browseId":${jsonQuote(sectionId)}$paramsField}"""
         } else {
-            """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.20240101.01.00","hl":"en","gl":"US"}}}"""
+            """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"${remixVersion}","hl":"en","gl":"US"}}}"""
         }
 
         val response = postJson(url, payload, auth?.headers)

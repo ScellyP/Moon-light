@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launch window (Android 12+ system splash, back-ported by core-splashscreen): the app icon (the
+         default when no icon is set) on the dark ink colour. ComposeActivity calls installSplashScreen(), which swaps to Theme.Moonlight. -->
+    <style name="Theme.Moonlight.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/ink</item>
+        <item name="postSplashScreenTheme">@style/Theme.Moonlight</item>
+    </style>
+</resources>

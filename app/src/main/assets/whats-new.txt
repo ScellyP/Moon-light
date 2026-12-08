@@ -1,26 +1,18 @@
-// What's New in Moonlight (supports Markdown: # / ## headings, - bullets, **bold**, *italic*, `code`)
-// Lines starting with // are ignored. The version heading is added automatically — no need to write it here.
+// What's New in Moonlight (supports # / ## headings, - bullets, **bold**, `code`). Lines starting with // are ignored.
+// The version is added automatically.
 
 ## Highlights
-- **Preview & edit downloaded songs + cleaner search/toasts** — double-tap any downloaded song in the Download tab to listen before sorting it, tap the pencil button to edit song details, enjoy a background-matched playlist carousel that auto-clears once all songs are moved, kept `@` search landing clean, and added theme-matched "Downloading" toast notifications
-- **Download sorter & queue fixes** — fixed dragging downloaded songs with spaces into playlists, prevented the playlist carousel from covering the top songs, preserved list state when batches finish, and added yt-dlp retry/bot-check fallback and error details to search downloads
-- **YouTube Music search & browse fixes** — fixed artist names showing as "Song" in general search, fixed multi-run "Did you mean" and HTTP error handling, restored "Load more songs" pagination, enabled browsing artist Albums & Singles into tracks, and eliminated stale search race conditions
-- **Playlist carousel** — it now matches the app background and loops endlessly in both directions
-- **Download list** — songs downloaded from online search are now listed in the Download tab with their progress and a Cancel button, and show in your notifications
-- **Fixes** — online search pictures now load, downloading from online search no longer closes the app, and the Podcast channels switch is remembered
-- **YouTube Music Online Search (`@xxx`)** — Type `@` followed by any artist or song name (e.g. `@Queen` or `@Shape of You`) directly in the Search bar to browse online music straight from YouTube Music.
-- **Smart Spelling Corrections** — Automatic phonetic typo tolerance and instant "Did you mean" suggestion pills keep you finding songs even with typos.
-- **Artist Discographies & Bulk Download** — Tap any artist from search to explore their categorized songs, albums, and singles. Pick specific songs or tap Select All to download entire tracklists with live progress.
-- **Podcast 3-dots options menu** — Channel options (auto-download, check now, Wi-Fi only, retention, storage) are now neatly grouped in a 3-dots bottom sheet. Long-press any option to view an instant feature explanation dialog.
-- **Podcasts, more control** — episodes remember where you stopped and resume there; skip back 15 s or forward 30 s and change the speed (0.75x to 2x, remembered for each channel) from the player; each channel can download new videos by itself (on Wi-Fi only if you like), keep only its latest episodes (finished older ones are deleted), show how much space it uses with a Delete all downloads button, and every episode shows its length
-- **Podcast channels** (switch it on in Settings > Podcasts) — add a YouTube channel on Home, right after your playlists. Its page shows the latest videos as full thumbnails; turn on Notify me to get a notification with a Download button when it uploads. Downloads are saved as mp3 in their own Podcasts folder, kept apart from your songs, and when you finish one the app asks if you want to delete it. Removing a channel stops its downloads and deletes its episodes
-- **Change your dock order** — new option in Settings > Appearance > Dock order: drag the items into the order you like and press Done. Swiping between screens follows it, and it stays after you restart the app
-- **Download notification** — the progress bar now keeps moving while a song is preparing, and the X in the Download songs header is bigger
-- **Personalised Home greeting** — the app now shows your name right on the home page
-- **Name input polish** — left-aligned, capped at 16 characters for a cleaner look
-
-## Previous highlights
-- **Dynamic notification colours** that match your playing cover art or active theme
-- **Background & resumable downloads** — single-song and playlist downloads keep running across tab switches and app restarts
-- **Better slide animations** with more control over tab switching
-- **Dock changes** — Search moved to the middle
+- **Native Jetpack Compose UI (Moonlight 2.0)** — rebuilt from the ground up with native Android Compose screens (replacing the WebView UI), smoother transitions, edge-to-edge layout, and a new splash screen
+- **YouTube Music Home & history sync** — browse YouTube Music recommendation shelves on Home, stream tracks with a Download button in Now Playing, and optionally sync plays and likes to your YouTube Music history in Settings
+- **Spotify playlist import** — paste a shared public Spotify playlist or album link to look up tracks on YouTube Music and download them into a matching playlist
+- **Custom accent colours** — pick a preset accent or any custom colour from the colour wheel in Settings > Appearance, alongside cover-art tinting
+- **Even volume for your own songs** — Moonlight measures how loud each local song is and evens them out. Pick Quiet, Normal or Loud in Settings > Playback. Streamed songs are left alone
+- **Now Playing** — drag the player up from the mini player and down to close it, with a sleep timer and a Download button for streamed songs
+- **Playlists** — add songs, reorder by dragging, rename, describe, change the cover and share a playlist as a `.moonlight` file. Opening one downloads its songs and skips the ones you already have
+- **Playlist links** — paste a YouTube playlist link in the downloader to download it
+- **Drag to reorder** the queue, playlists and the dock; the Download tab can be hidden and opened from Settings
+- **Edit songs in a bulk download** — tap the pencil next to a waiting song to change its name and cover
+- **Podcasts** — a playback speed for each channel
+- **Autoplay blacklist** — choose playlists that never start by themselves when Bluetooth connects
+- **Backup & updates** — your settings and followed channels are copied to the Moonlight folder and restored after a reinstall, and in-app/background updates continue through GitHub Releases
+- **Fixes** — streaming recovers by updating its engine, and Play no longer brings back the previous song while a stream loads

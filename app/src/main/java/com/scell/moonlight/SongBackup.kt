@@ -105,7 +105,7 @@ class SongBackup(
             }
 
             // 4. Collect persistent metadata text files
-            val textNames = listOf("settings.txt", "downloads.txt", "favorites.txt", "recents.txt")
+            val textNames = listOf("settings.txt", "downloads.txt", "favorites.txt", "recents.txt", "compose-settings.json")
             for (name in textNames) {
                 val f = File(playerRoot, name)
                 if (f.isFile && f.length() > 0) {
@@ -260,7 +260,7 @@ class SongBackup(
                                         }
                                     }
                                 }
-                                name in listOf("settings.txt", "downloads.txt", "favorites.txt", "recents.txt") -> {
+                                name in listOf("settings.txt", "downloads.txt", "favorites.txt", "recents.txt", "compose-settings.json") -> {
                                     val dest = File(playerRoot, name)
                                     FileOutputStream(dest).use { fos ->
                                         var len: Int

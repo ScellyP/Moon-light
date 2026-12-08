@@ -92,9 +92,21 @@ private class AlwaysOngoingMediaNotificationProvider(
         actionFactory: MediaNotification.ActionFactory,
         onNotificationChangedCallback: MediaNotification.Provider.Callback
     ): MediaNotification {
-        val built = delegate.createNotification(
-            mediaSession, customLayout, actionFactory, onNotificationChangedCallback
-        )
+        // Media3 (1.4.1) starts the foreground service again every time the notification is updated, and the cover
+        // art arrives later on the main thread. If that lands while the app is in the background (screen off), Android 12+
+        // throws ForegroundServiceStartNotAllowedException out of that callback and the app crashes. The throw comes back
+        // up through the callback, so catching it here keeps the song playing; the next update (or opening the app) fixes the notification.
+        val safeCallback = MediaNotification.Provider.Callback { updated ->
+            try {
+                onNotificationChangedCallback.onNotificationChanged(updated)
+            } catch (e: RuntimeException) {
+                val denied = android.os.Build.VERSION.SDK_INT >= 31 &&
+                    e is android.app.ForegroundServiceStartNotAllowedException
+                if (!denied) throw e
+                android.util.Log.w("PlaybackService", "Foreground start not allowed in the background; notification update skipped")
+            }
+        }
+        val built = delegate.createNotification(mediaSession, customLayout, actionFactory, safeCallback)
         val n = built.notification
         n.flags = n.flags or Notification.FLAG_ONGOING_EVENT
 
@@ -258,6 +270,34 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
 
         setMediaNotificationProvider(AlwaysOngoingMediaNotificationProvider(this))
+        // Android 12+ refuses to start a foreground service while the app is in the background (a song that starts or
+        // resumes with the screen off). Media3 reports it here instead of crashing; tell the user how to bring it back.
+        setListener(object : Listener {
+            override fun onForegroundServiceStartNotAllowedException() {
+                try {
+                    val nm = androidx.core.app.NotificationManagerCompat.from(this@PlaybackService)
+                    if (!nm.areNotificationsEnabled()) return
+                    if (android.os.Build.VERSION.SDK_INT >= 26) {
+                        nm.createNotificationChannel(
+                            androidx.core.app.NotificationChannelCompat.Builder("moonlight_resume", androidx.core.app.NotificationManagerCompat.IMPORTANCE_DEFAULT)
+                                .setName("Playback paused").build()
+                        )
+                    }
+                    val open = android.app.PendingIntent.getActivity(
+                        this@PlaybackService, 0,
+                        packageManager.getLaunchIntentForPackage(packageName),
+                        android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+                    )
+                    val n = androidx.core.app.NotificationCompat.Builder(this@PlaybackService, "moonlight_resume")
+                        .setSmallIcon(R.drawable.ic_stat_music)
+                        .setContentTitle("Playback paused")
+                        .setContentText("Tap to open Moonlight and keep playing")
+                        .setContentIntent(open).setAutoCancel(true).build()
+                    @Suppress("MissingPermission")
+                    nm.notify(4711, n)
+                } catch (e: Exception) { /* nothing more can be done from here */ }
+            }
+        })
 
         // USAGE_MEDIA + CONTENT_TYPE_MUSIC tells the platform (and
         // other apps) this is music-like playback for audio
@@ -300,7 +340,7 @@ class PlaybackService : MediaSessionService() {
         val openAppIntent = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java).apply {
+            Intent(this, com.scell.moonlight.ui.ComposeActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP

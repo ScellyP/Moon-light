@@ -2,17 +2,18 @@
 
 # 🌙 Moonlight
 
-**A Spotify-style offline music player for Android, with a moon-and-stars theme.**
+**A Spotify-style music player for Android, built with Jetpack Compose and a moon-and-stars theme.**
 
-Plays the music already on your phone, keeps going in the background, and can download songs from links and file them into playlists for you.
+Plays the music already on your phone, keeps going in the background, streams and downloads songs from links or YouTube Music, follows podcast channels, and files everything into playlists for you.
 
 ![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/native-Kotlin-7F52FF?logo=kotlin&logoColor=white)
+![Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?logo=jetpackcompose&logoColor=white)
 ![Media3](https://img.shields.io/badge/playback-Media3%20ExoPlayer-4285F4)
 ![Build](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)
 ![AI-assisted](https://img.shields.io/badge/built%20with-AI%20assistance-8A2BE2)
 ![Status](https://img.shields.io/badge/status-learning%20project-orange)
-![Version](https://img.shields.io/badge/version-v1.19.05-blueviolet)
+![Version](https://img.shields.io/badge/version-v2.00.00-blueviolet)
 
 [Download](https://github.com/ScellyP/Moon-light/releases) · [Features](#-features) · [Install](#-installation) · [Build](#-building-from-source) · [AI disclosure](#-ai-disclosure)
 
@@ -22,9 +23,11 @@ Plays the music already on your phone, keeps going in the background, and can do
 
 ## About
 
-Moonlight began as the music panel of my **Novel Reader** app and grew into an app of its own, with its own package (`com.scell.moonlight`), signed APKs and in-app updates from GitHub Releases.
+Moonlight began as the music panel of my **Novel Reader** app and grew into an app of its own, with its own package (`com.scell.moonlight`), signed APKs, and in-app updates from GitHub Releases.
 
-It is a **learning project**. I built it to learn **JavaScript** (the whole UI is plain JS in a WebView) and to see how an app, a native host, background audio and CI/CD fit together. AI helped a lot along the way; exactly how, and which parts I wrote myself, is described in the [AI disclosure](#-ai-disclosure).
+In **v2.00.00**, Moonlight moved from its original WebView/JavaScript UI to a **native Jetpack Compose** interface (`docs/COMPOSE_MIGRATION.md`), keeping existing library data, playlists, settings backups, and the `ScellyP/Moon-light` signing and release system.
+
+It is a **learning project**. I built it to learn how an Android app, native UI, background audio, media downloading, and CI/CD fit together. AI helped a lot along the way; exactly how, and which parts I wrote myself, is described in the [AI disclosure](#-ai-disclosure).
 
 ## Table of contents
 
@@ -50,7 +53,7 @@ It is a **learning project**. I built it to learn **JavaScript** (the whole UI i
 ## 📦 Installation
 
 1. Go to [**Releases**](https://github.com/ScellyP/Moon-light/releases) and download `moonlight-vX.Y.Z.apk`.
-   > Builds from the **Actions** tab are work-in-progress and can break in funny ways. Use Releases unless you want to test.
+   > Builds from the **Actions** tab or `Testing` pre-releases are work-in-progress. Use Releases unless you want to test.
 2. Install it and allow **All files access** (Android 11+) and **notifications** (Android 13+) when asked.
 3. Put your music in `Novel/Audio` (or `Moonlight/Songs`), open the app, and tap **Scan the sky** on Home if nothing shows up.
 
@@ -61,82 +64,70 @@ It is a **learning project**. I built it to learn **JavaScript** (the whole UI i
 ## ✨ Features
 
 ### Playback
-- **Background playback** with the screen off or the app closed (Media3 / ExoPlayer in a foreground service).
+- **Background playback** with the screen off or the app closed (Media3 / ExoPlayer in `PlaybackService`).
 - **Notification and lock-screen controls** with artwork, title/artist, play/pause, next/previous.
 - **Bluetooth and headset buttons**; playback pauses when headphones or Bluetooth disconnect.
 - **Audio focus handling**: ducks or pauses for calls and other apps.
 - **Near-gapless playback**: the next track is pre-buffered while the current one plays.
-- **Crossfade**: overlap tracks by 1–12 seconds on an equal-power curve, so loudness stays steady.
-- **Volume normalisation (ReplayGain)**: Off / Track / Album. Reads tags already in your files (ID3v2, APEv2, FLAC/Vorbis/Opus comments, iTunes-style M4A atoms) and never boosts past the point of clipping.
+- **Crossfade**: overlap tracks by 1–12 seconds (off on repeat-one).
+- **Volume normalisation**: Off / Track / Album modes with Quiet (-19 LUFS), Normal (-14 LUFS), and Loud (-11 LUFS) targets, background loudness measurement (`LoudnessMeter` / `LoudnessWorker`), optional saving of tags to MP3 files, ReplayGain fallback, and clipping prevention.
 - **A-B repeat** to loop a section of a song.
-- **Sleep timer**: stop after N minutes or at the end of the current track, with a fade-out.
+- **Sleep timer**: stop after N minutes or at the end of the current track.
 - **Unplayable files are skipped** instead of stalling the player.
-- **Muting the phone pauses the music**, and it resumes when the volume comes back up.
-- **Remembers the last song** and has it ready (not started) on the next launch.
-- **Optional auto-start over Bluetooth.**
+- **Pause at zero volume** when volume is turned all the way down.
+- **Remembers the last song** and has it ready on the next launch.
+- **Optional auto-start over Bluetooth**, with a playlist **autoplay blacklist** (*Never start by themselves*).
 
 ### Library and organisation
-- **Library scan** reads folders and tags (title, artist, album, cover art). Tap **Scan the sky** on Home to rescan.
-- **Folder playlists**: every sub-folder becomes a playlist. You can also create **your own playlists**.
-- **Liked songs** and **Recently played** (newest first, up to 100).
-- **Visible "up next" queue.**
-- **Shuffle in rounds**: every song plays once, in random order, before any repeats, and the app remembers this even after you close it. **Repeat** has three modes: off / all / one.
-- **Song options menu** (the `⋮` next to any song): edit info, share, like, add to playlist, move/remove, add to queue, loop, delete.
-- **Multi-select playlist picker**: When adding songs to a playlist via *Add to this playlist*, use multi-select mode with interactive row checkboxes, quick *Liked songs* filter chip, *Select all* / *Deselect all*, and batch addition with real-time selection counters.
-- **Edit song info** (title, artist, album). Edits are an overlay saved in `song-edits.json`, so the music file and its tags are never rewritten, and *Reset to the file's info* always brings the original back.
-- **Custom playlist covers**: tap the pencil on a playlist's cover to pick your own picture; it wins over the automatic mosaic.
-- **Duplicate clean-up**: copies of the same song (same title and artist, or same source link) trigger an interactive confirmation prompt asking whether each track is a duplicate. You can choose to *Keep both*, *Move duplicate* to `Moonlight/Duplicates`, or apply the choice to all remaining tracks. Extra copies are moved (never deleted), and automatic checks can be switched off in Settings.
-- **Share** a song's file (the mp3) or source link through Android's share sheet, and share playlists as `.moonlight` files with source links directly from the playlist header or menu.
-- **Delete** a song's file for good (after a confirmation), which is different from *Remove from this playlist*.
+- **Library scan** reads folders and tags (title, artist, album, cover art).
+- **Folder playlists** and **custom playlists** (create, rename, describe, reorder songs by dragging, set custom playlist covers).
+- **Liked songs** and **Recently played** (newest first).
+- **Visible "up next" queue** with drag-to-reorder and swipe-to-queue from song lists.
+- **Shuffle in rounds**: every song plays once, in random order, before any repeats, persisted across restarts. **Repeat** has three modes: off / all / one.
+- **Song options sheet** (`⋮` next to any song): edit info, share, like, add to playlist, move/remove, add to queue, loop, delete.
+- **Multi-select playlist picker**: batch-add songs with checkboxes, *Liked songs* filter, and *Select all* / *Deselect all*.
+- **Edit song info** (title, artist, album) saved as a non-destructive overlay in `song-edits.json`.
+- **Duplicate clean-up**: prompts when adding or scanning songs matching an existing title/artist or source link, moving duplicates to `Moonlight/Duplicates`.
+- **Share & `.moonlight` files**: share a song file, YouTube link, or title/artist text, and export/import playlists as `.moonlight` files (including WhatsApp `.bin` copies).
+- **Delete** a song file permanently (with confirmation).
 
-### Download songs
-- Paste links from the clipboard (up to 50 at a time); each becomes a queued song.
-- **.moonlight files and playlist import**: Export and import playlists as `.moonlight` files containing track source links. Opening any `.moonlight` file launches Moonlight, opens Downloads, and starts downloading all tracks automatically without extra taps. You can also import existing `.txt` lists.
-- **Background downloads for single songs**: Single-song downloads continue running in the background via the foreground service, and can be cancelled from the persistent notification or in-app.
-- **Download cancel button**: Tap the light grey "X" button at the top right next to the "Download songs" heading at any step to stop running downloads immediately, clean up partial files, and reset.
-- **Paste more on completion**: Tap "Paste more" on the completion screen to immediately paste and start downloading the link from your clipboard without having to tap "Paste link" again.
-- **Download via Share**: Tap "Share" on any YouTube video or media link in other apps and choose Moonlight to instantly open the Downloads tab and resolve the song.
-- A **bundled yt-dlp (with Python and ffmpeg)** downloads audio and converts it to MP3 with tags and cover art. No other app is needed.
-- Step-by-step wizard per song: **download → name it → pick a playlist → place it**. The next song downloads in the background while you name the current one.
-- **Real-time per-song download progress**: Individual progress bars with exact percentage, download speed, downloaded size / total size, and ETA readout for both single songs and multi-track playlist downloads without UI flickering. Tracks clearly reflect queued, downloading, completed, and failed states, with an inline Retry button for any failed item without losing other downloads.
-- **Remembers what you downloaded** and warns *Already downloaded* even if the link is written differently.
-- **Duplicate-name detection** while you name a song, ignoring capitals, punctuation and tags like "(Official Video)".
-- **Crop the cover**: choose which square of the video's thumbnail becomes the song's cover art.
-- **YouTube sign-in** (optional): the Download tab shows *YouTube: signed in / Sign out*. Signing in lets yt-dlp get past YouTube's "confirm you're not a bot" check. You type your password into Google's own page, and the cookies stay in the app's private storage. Google can refuse sign-in inside an app's web view; if so, put a `cookies.txt` exported from your browser in the `Moonlight` folder instead.
-- yt-dlp **updates itself** after a failed download, since sites change often.
+### Download songs & streaming
+- **YouTube Music Home & streaming**: browse YouTube Music recommendation shelves on Home, stream tracks directly, tap Download from Now Playing, and optionally sync plays and likes back to your YouTube Music history.
+- **YouTube Music online search (`@xxx`)**: type `@` followed by an artist or song in Search to browse tracks, artist discographies (Songs, Albums, Singles), and bulk-download selections.
+- **Spotify playlist import**: paste a public Spotify playlist or album link in Settings > *Import from Spotify* to look up tracks on YouTube Music and download them into a matching playlist.
+- **Paste links & playlist links**: paste individual video links or YouTube playlist links into the Download tab, or share links into Moonlight from other apps.
+- A **bundled yt-dlp (with Python and ffmpeg)** downloads audio and converts it to MP3 with tags and cover art, updating yt-dlp automatically when a download fails.
+- **Download wizard & bulk editing**: step-by-step **download → name it → pick a playlist → place it** flow, with cover cropping, inline edit (pencil icon) for waiting bulk tracks, duplicate-link/name checks, and background download notifications.
+- **YouTube sign-in** (optional): in-app Google sign-in stored in private app storage (or drop a browser `cookies.txt` in the `Moonlight` folder).
 
-### Search
-- Spotify-style **Search** tab with results as you type: top result, songs, playlists, artists.
-- Typo-tolerant and accent/punctuation-insensitive (`lofi` finds `Lo-fi`), with the matched letters highlighted.
-- Filter chips, recent searches, and a Browse-all grid.
+### Podcasts
+- **Podcast channels**: follow YouTube channels from Home, view recent episodes, optionally auto-download new episodes (with Wi-Fi-only and retention settings), get notifications with a Download action, remember playback position, and save playback speed per channel.
 
 ### Look and feel
-- Spotify-style mini player, action sheet, album/playlist headers and 2×2 cover mosaics.
-- **Cover-art tint**: the UI takes its colours from the current cover.
-- **Moon theme** with twinkling stars and a **live moon-phase badge** showing today's real phase.
-- Time-based greeting on Home, a "Made for you" shelf, and your **Constellations** (playlists).
-- Bundled fonts (Lora, Newsreader, Manrope, Atkinson) so it looks identical offline.
-- Optimised for large libraries (indexed lookups, off-screen rows skipped by the renderer).
+- **Native Jetpack Compose UI** with draggable Now Playing sheet, mini player, and smooth transitions.
+- **Light & dark themes**, **cover-art tinting**, and a **custom accent colour wheel** in Settings > Colours.
+- **Moon theme** with star pattern, twinkling stars, occasional comets, and a **live moon-phase badge**.
+- **Customisable dock order**, plus an option to hide the Download tab and open it from Settings.
 
-### Settings menu
-Swipe right on Home (or tap the gear) for a drawer with playback options (normalisation, crossfade, Bluetooth auto-start), appearance options (twinkling stars, cover colours) and the current version box that checks for updates on tap.
-
-### Updates
-- Checks this repo's **GitHub Releases** on start and in the background about every 6 hours (Wi-Fi only), with no Firebase or server needed.
-- Never installs while music is playing or a download is running.
-- APK size and SHA-256 are verified before install, and Android always has the final say.
+### Settings & updates
+- Full-screen **Settings** hub (`Content and display`, `Colours`, `Playback`, `Downloads`, `YouTube Music`, `Podcasts`, `Import from Spotify`, `Open a playlist file`, `Library`, `About and updates`).
+- **In-app & background updates**: checks `ScellyP/Moon-light` GitHub Releases on launch and roughly every 6 hours (`UpdateJobService`), verifies APK size and SHA-256 checksum, and opens Android's installer when ready.
 
 ---
 
 ## 📱 Screens
 
-| Tab | What it does |
+| Screen | What it does |
 | --- | --- |
-| <img src="docs/home.jpg" width="200"><br><br>**Home Tab** | • Greeting<br>• Current moon phase<br>• Quick tiles<br>• Made for you<br>• Playlists<br>• Scan for songs<br>• Settings |
-| <img src="docs/browse.jpg" width="200"><br><br>**Search Tab** | • Search songs, playlists and artists as you type<br>• Recent searches<br>• Browse all |
-| <img src="docs/songs.jpg" width="200"><br><br>**Songs Tab** | • The full library<br>• Playlists<br>• The visible queue |
-| <img src="docs/now-playing.jpg" width="200"><br><br>**Now playing Tab** | • Artwork<br>• Seek bar<br>• Like<br>• Shuffle/repeat<br>• A-B repeat<br>• Volume<br>• Sleep timer |
-| <img src="docs/download.jpg" width="200"><br><br>**Download Tab** | • The paste-a-link song download wizard<br>• YouTube sign-in |
+| <img src="docs/home.jpg" width="200"><br><br>**Home Tab** | • Greeting & live moon phase<br>• Quick tiles & Constellations (playlists)<br>• Made for you & YouTube Music shelves<br>• Scan the sky & Settings |
+| <img src="docs/browse.jpg" width="200"><br><br>**Search Tab** | • Instant library search (songs, playlists, artists)<br>• `@` YouTube Music online search & artist discographies<br>• Browse all & From your library |
+| <img src="docs/songs.jpg" width="200"><br><br>**Songs & Playlists** | • Full library, playlists & custom covers<br>• Filter inside a playlist (`Find in playlist`)<br>• Swipe-to-queue & song options |
+| <img src="docs/now-playing.jpg" width="200"><br><br>**Now playing** | • Draggable sheet from mini player<br>• Artwork, seek bar, cover-art tint<br>• Shuffle, repeat, sleep timer, share & queue |
+| <img src="docs/streaming.jpg" width="200"><br><br>**YouTube Music Streaming** | • Stream directly from YouTube Music<br>• Download streamed tracks straight from Now playing |
+| <img src="docs/queue.jpg" width="200"><br><br>**Queue** | • Visible "up next" queue<br>• Drag the grip to reorder, swipe left to remove |
+| <img src="docs/download.jpg" width="200"><br><br>**Download Tab** | • Paste video or playlist links<br>• Bulk edit & cover crop<br>• Step-by-step placement wizard |
+| <img src="docs/podcasts.jpg" width="200"><br><br>**Podcasts** | • Follow YouTube channels<br>• Auto-download, per-channel speed & retention |
+| <img src="docs/settings.jpg" width="200"><br><br>**Settings** | • Display, sky effects & light theme<br>• Cover colours & accent colour wheel<br>• Playback, Spotify import, library & updates |
 
 ---
 
@@ -146,37 +137,39 @@ Swipe right on Home (or tap the gear) for a drawer with playback options (normal
 | --- | --- |
 | `READ_EXTERNAL_STORAGE` (Android 12 and older) / `MANAGE_EXTERNAL_STORAGE` | Read your music and create the app folders |
 | `WRITE_EXTERNAL_STORAGE` (Android 10 and older) | Create the music folder where "all files access" doesn't exist |
-| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Background playback |
-| `POST_NOTIFICATIONS` | Media notification (Android 13+) |
-| `INTERNET` | Song downloads and update checks (nothing else uses the network) |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Background audio playback |
+| `FOREGROUND_SERVICE_DATA_SYNC` | Keep song downloads running in the background (Android 14+) |
+| `POST_NOTIFICATIONS` | Playback, download, podcast, and update notifications (Android 13+) |
+| `INTERNET` | Song downloads, YouTube Music streaming/browse, podcasts, and update checks |
 | `ACCESS_NETWORK_STATE` | Skip automatic update downloads on mobile data |
 | `REQUEST_INSTALL_PACKAGES` | Install the updated APK |
-| `RECEIVE_BOOT_COMPLETED` | Keep the background update check scheduled after a reboot |
+| `RECEIVE_BOOT_COMPLETED` | Keep the background update and podcast checks scheduled after a reboot |
 
 ## 🔄 Updating
 
-The app checks GitHub Releases when it starts and, in the background, about every 6 hours. If a newer version exists it downloads on Wi-Fi and offers **Install** at the bottom of the Settings menu. Android asks you to confirm, and the first time to allow *Install unknown apps* for Moonlight. Later updates can be silent on Android 12+. Turn off **Update automatically** to stop all background checking.
+The app checks GitHub Releases when it opens and in the background about every 6 hours. If a newer version exists it downloads on Wi-Fi and offers **Install the update** under **Settings > About and updates**. Android asks you to confirm, and the first time to allow *Install unknown apps* for Moonlight. Later updates can run without confirmation on Android 12+. Turn off **Check for updates automatically** to stop background checks.
 
-Prefer Termux? `tools/update-moonlight.sh` downloads the newest release, verifies its checksum and installs it (root, Shizuku, or the normal Android installer). Options such as `--check` (only report the newest version) and `--force` are documented at the top of the script.
+Prefer Termux? `tools/update-moonlight.sh` downloads the newest release, verifies its checksum, and installs it (root, Shizuku, or the normal Android installer). Options such as `--check` and `--force` are documented at the top of the script.
 
 ## 🗂 Your settings and song lists
 
 Everything lives in `/storage/emulated/0/Moonlight/`. Copy it to a new phone and the app picks up where it left off.
 
 ```
-Songs/              every song downloaded from now on (one shared folder)
-playlists/          one readable JSON file per playlist (plus a .bak of the last good copy)
-playlist-covers/    the cover pictures you chose for playlists
-Duplicates/         extra copies moved out of the way by the duplicate clean-up
-settings.txt        your settings (audio.* lines); editable while the app is closed
+Songs/              every downloaded song (one shared folder)
+Podcasts/           downloaded podcast episodes per channel
+playlists/          one readable JSON file per playlist (plus backups)
+playlist-covers/    custom cover pictures chosen for playlists
+Duplicates/         extra copies moved out of the way by duplicate clean-up
+settings.txt        settings backup (restored automatically on fresh install)
 downloads.txt       every song downloaded from a link: date, saved name, playlist, link, file path
 favorites.txt       liked songs: date, title, artist, album, playlist, length, file path
-recents.txt         recently played songs (newest first, up to 100)
-song-edits.json     your edits to song titles, artists and albums
+recents.txt         recently played songs (newest first)
+song-edits.json     your edits to song titles, artists, and albums
 cookies.txt         (optional) your own browser cookies for yt-dlp
 ```
 
-The `.txt` files are plain, tab-separated text with a `#` comment header, so they open in any editor or spreadsheet. If the app's own data is ever empty (fresh install, cleared data) it restores favourites and recents from them on the first scan. The old music folder (`Novel/Audio`) is still read and never modified.
+The `.txt` files are plain, tab-separated text with a `#` comment header, so they open in any editor or spreadsheet. On a fresh install, Moonlight restores your settings, followed channels, favourites, and recents from these files. The old music folder (`Novel/Audio`) is still read and never modified.
 
 ---
 
@@ -184,50 +177,53 @@ The `.txt` files are plain, tab-separated text with a `#` comment header, so the
 
 | Part | Technology |
 | --- | --- |
-| UI | HTML / CSS / JavaScript in an Android **WebView**, served from `https://appassets.androidplatform.net/` via `WebViewAssetLoader` |
-| Native host | **Kotlin**, compileSdk/targetSdk 34, minSdk 24 |
+| UI | **Jetpack Compose** (BOM 2024.06.00), Material 3, Navigation Compose, Core SplashScreen |
+| Native | **Kotlin**, compileSdk/targetSdk 34, minSdk 24 |
 | Playback | **Media3 ExoPlayer 1.4.1** + **media3-session** |
-| Playback engines | WebView `<audio>` and native ExoPlayer, switching mid-song inaudibly |
 | Downloads | **youtubedl-android 0.18.1** (yt-dlp + Python + ffmpeg) |
-| Build / CI | Gradle (AGP 8.5), Java 17, **GitHub Actions** |
-| Shrinking | R8 (no obfuscation, so crash logs stay readable) |
-| Tests | Node (`tests/*.test.js`) and a small JVM test for ID3 handling |
+| Sign-in | Android `WebView` (`YouTubeSignIn.kt`, used only for Google login cookies) |
+| Build / CI | Gradle 8.7 (AGP 8.5.2, Kotlin 1.9.24), Java 17, **GitHub Actions** |
+| Shrinking | R8 (`minifyEnabled true`, `-dontobfuscate` so stack traces stay readable) |
 
 ## 🏗 Architecture
 
 ```
-┌──────────────────────────── Android app ─────────────────────────────┐
-│                                                                      │
-│  WebView (UI)                         Kotlin (native)                │
-│  ├─ spotify-ui.js   tabs, mini player ├─ MainActivity   bridge, scan │
-│  ├─ audio-player.js queue, library    ├─ PlaybackService Media3 svc  │
-│  ├─ song-search.js  search            ├─ NativeCrossfade 2 players   │
-│  ├─ song-download.js wizard   ◄─────► ├─ SongDownloader  yt-dlp      │
-│  ├─ song-memory.js  txt files   JS    ├─ ReplayGainReader tags       │
-│  ├─ song-menu.js    ⋮ options   bridge ├─ SongLibrary / SongEdits     │
-│  └─ settings-menu.js drawer           └─ AppUpdater / BackgroundUpd. │
-│                                                                      │
-└──────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────── Android app ────────────────────────────┐
+│                                                                    │
+│  ui/ (Jetpack Compose)             player/ & core Kotlin           │
+│  ├─ ComposeActivity, ImportAct.    ├─ PlayerController, PlayQueue  │
+│  ├─ screens/ (Home, Search,        ├─ LibraryScanner, SongMemory   │
+│  │   Songs, NowPlaying, Download,  ├─ DownloadWizard, SongDownloader│
+│  │   Podcasts, Settings, Spotify)  ├─ Ytm, YtHome, YtStream, YtSync│
+│  ├─ components/ (MiniPlayer,       ├─ PlaybackService (Media3)    │
+│  │   SongRow, SongSheet, SeekBar)  ├─ PodcastHub, Podcasts         │
+│  └─ theme/ & navigation/           └─ AppUpdate, UpdateJobService  │
+│                                                                    │
+└────────────────────────────────────────────────────────────────────┘
 ```
-
-The page talks to Kotlin through a single `AndroidBridge`. `tests/player-app.test.js` checks that the page and `MainActivity` agree on every bridge and callback name.
 
 ## 📁 Project structure
 
 ```
 Moon-light/
-├── app/src/main/
-│   ├── java/com/scell/moonlight/   Kotlin: MainActivity, PlaybackService, SongDownloader, SongLibrary,
-│   │                               SongEdits, PlaylistCovers, YouTubeSignIn, updaters, tag readers
-│   ├── assets/                     The web UI: index.html, *.js (audio-player, spotify-ui, song-search,
-│   │                               song-download, song-menu, settings-menu, ...), fonts/
-│   ├── res/                        Icons, colours, themes
-│   └── AndroidManifest.xml
-├── docs/                           README screenshots
-├── tests/                          Node + JVM tests
-├── tools/update-moonlight.sh       Termux updater
-├── .github/workflows/build-apk.yml CI: build, sign, publish Release
-├── Agent.md                        Developer / AI-assistant notes and change log
+├── app/
+│   ├── build.gradle                              App config, version (appVersion), CI signing
+│   └── src/main/
+│       ├── java/com/scell/moonlight/
+│       │   ├── ui/                               Compose screens, components, navigation, theme
+│       │   ├── player/                           State, scanner, queue, download wizard, updater, YTM
+│       │   └── *.kt                              PlaybackService, SongDownloader, Podcasts, tags, etc.
+│       ├── assets/whats-new.txt                  Release notes shown after an update
+│       ├── res/                                  Icons, splash screen, themes
+│       └── AndroidManifest.xml
+├── docs/                                         COMPOSE_MIGRATION.md & README screenshots
+├── tests/                                        Legacy JS/JVM tests (from v1.x WebView era)
+├── test-environment/                             Legacy WebView PC harness (v1.x only)
+├── tools/update-moonlight.sh                     Termux updater
+├── .github/workflows/
+│   ├── build-apk.yml                             CI: build, sign with secrets, publish Release
+│   └── build-testing-apk.yml                     CI: Testing branch pre-release (.testing package)
+├── Agent.md                                      Developer / AI-assistant notes and change log
 └── README.md
 ```
 
@@ -241,37 +237,31 @@ Moon-light/
 git clone https://github.com/ScellyP/Moon-light.git
 cd Moon-light
 ./gradlew assembleDebug        # APK at app/build/outputs/apk/debug/app-debug.apk
-./gradlew assembleRelease      # minified build
+./gradlew assembleRelease      # minified release build
 ```
 
-**Signing:** the key is **not** in the repo. CI reads four secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). Without them the build falls back to Android's debug key. That APK installs fine, but it **cannot update** an app that was installed from a build signed with the real key.
+**Signing:** the key is **not** in the repo. CI reads four secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) for live builds, and `TESTING_*` secrets for `Testing` branch builds (`com.scell.moonlight.testing`). Without them, the build falls back to Android's debug key—that APK installs fine, but it **cannot update** an app installed from a build signed with the real key.
 
 ## ✅ Testing
 
-```bash
-for t in tests/*.test.js; do node "$t" || echo "FAILED: $t"; done
-```
-
-The tests cover playback and shuffle logic, search ranking, download memory and duplicate detection, song sharing, the settings drawer gesture, the update flow, and the page/native bridge contract.
-
-> Note: the Node tests exercise the web UI and the bridge contract; the Kotlin side is verified by CI builds and manual testing on a phone, and some recent native changes (such as sharing) have had limited device testing. Bug reports are welcome.
+The Compose UI and playback/download flows are verified through CI builds and manual testing on an Android device. (The older scripts in `tests/` and `test-environment/` were written for the v1.x WebView UI and do not cover the Compose UI.)
 
 ## 🚀 Release process
 
-- A push to `main` **only builds if a commit message contains a version like `v1.04.05`**. Docs-only commits skip the build. A manual run from the Actions tab always builds.
-- The version lives in one place, `app/src/main/assets/version.js` (`vMAJOR.MID.MINOR`), and is bumped by hand.
-- CI signs the APK and publishes `moonlight-vX.Y.Z.apk` as a GitHub Release, which is what the in-app updater reads.
+- A push to `master` / `main` **only builds if a commit message contains both `Release` and a version like `v2.00.00`**. Docs-only commits skip the build. A manual `workflow_dispatch` run always builds.
+- The version lives in one place, `appVersion` in `app/build.gradle` (`vMAJOR.MID.MINOR`), and is bumped by hand alongside `app/src/main/assets/whats-new.txt`.
+- CI signs the APK with the live secrets and publishes `moonlight-vX.Y.Z.apk` as a GitHub Release, which is what the in-app updater reads.
+- Pushes to the `Testing` branch containing a version number in the commit message trigger `.github/workflows/build-testing-apk.yml` to publish a side-by-side `Moonlight Testing` (`com.scell.moonlight.testing`) pre-release.
 
-See [`Agent.md`](Agent.md) for the full developer notes and structure change log.
+See [`Agent.md`](Agent.md) and [`docs/COMPOSE_MIGRATION.md`](docs/COMPOSE_MIGRATION.md) for developer notes.
 
 ---
 
 ## ⚠️ Known limitations
 
-- Playback speed control and per-track resume-at-position were removed. Playback is always 1×, and each track starts from 0. This is how it will be in all future versions and will not be updated.
-- The music folder is fixed (`Novel/Audio` and `Moonlight/Songs`); there is no folder picker yet.
+- The music folder is fixed (`Novel/Audio` and `Moonlight/Songs`); there is no custom library folder picker yet.
 - Song edits are stored by file name + size, so renaming or replacing a file starts its edits fresh.
-- Downloads depend on yt-dlp working with the site. Sites change; the app updates yt-dlp automatically after a failure.
+- Downloads and streaming depend on `yt-dlp` working with external sites; sites change, and the app updates `yt-dlp` automatically after a failure.
 
 ## ⚖️ Legal note
 
@@ -281,19 +271,16 @@ The download feature is a general-purpose front end for [yt-dlp](https://github.
 
 ## 🤖 AI disclosure
 
-This project was built **with AI assistance**. It is also a project where I'm actively learning, so here is how the work really splits.
+This project was built **with AI assistance**. It is a learning project, and here is how the work splits:
 
 | | |
 | --- | --- |
-| **Tools** | Claude (Anthropic), in chat for the JavaScript and as an agentic coding assistant (Claude Code) for larger tasks |
-| **JavaScript (the UI)** | This is the part I'm learning, and the part I work on myself. Most of it started from code I worked out with Claude. I read what Claude writes, **type it out by hand** instead of pasting, run it, and then add my own code in the same style. Typing it myself is how I get the language and the structure to stick |
-| **Kotlin (the native side)** | I don't write this. Playback service, downloader, updater, tag readers and the bridge were written by the AI. I can read them and test them on my phone, but I'm not claiming I wrote them |
-| **Documentation** | This README, `Agent.md` and the code comments are mainly written by the AI. I review them, but I did not write most of the text |
-| **What I did** | Chose what to build and how it should behave, reviewed diffs, typed out and extended the JS, tested on a real phone, approved merges, and decided what shipped |
-| **Why I'm sharing this** | It's a learning project. I use the AI as a tutor and pair-programmer to learn JavaScript, and to pick up Android, Media3, WebView bridging and GitHub Actions along the way |
-| **Accountability** | I am responsible for this project's content, accuracy and fitness for purpose |
+| **Tools** | AI coding assistants used for architecture, Kotlin/Jetpack Compose implementation, and refactoring |
+| **Documentation** | This README, `Agent.md`, and code comments are primarily AI-assisted and reviewed by the owner |
+| **Owner's role** | Defined features, UI/UX direction, tested builds on real Android devices, reviewed diffs, and decided what shipped |
+| **Accountability** | I am responsible for this project's content, accuracy, and fitness for purpose |
 
-`Agent.md` contains the instructions the AI follows in this repo and a dated log of every structural change with the reason, so the development process is open to read.
+`Agent.md` and `docs/COMPOSE_MIGRATION.md` document the project structure and migration notes.
 
 ---
 
@@ -301,15 +288,17 @@ This project was built **with AI assistance**. It is also a project where I'm ac
 
 Moonlight stands on other people's work. Each project keeps its own licence.
 
-**Playback and Android**
-- [Media3 / ExoPlayer and Media3 Session](https://developer.android.com/media/media3) for playback, the media notification and lock-screen controls
-- [AndroidX](https://developer.android.com/jetpack/androidx) (Activity, Core, DocumentFile, WebKit)
+**Playback, UI, and Android**
+- [Jetpack Compose](https://developer.android.com/compose) and Material 3 for the native UI
+- [Media3 / ExoPlayer and Media3 Session](https://developer.android.com/media/media3) for playback, the media notification, and lock-screen controls
+- [AndroidX](https://developer.android.com/jetpack/androidx) (Activity, Core, Core SplashScreen, DocumentFile, Lifecycle, Navigation)
 
 **Song downloads**
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp), kept on the [nightly builds](https://github.com/yt-dlp/yt-dlp-nightly-builds) because sites change faster than stable releases
 - [youtubedl-android](https://github.com/JunkFood02/youtubedl-android) by JunkFood02, and the [original project](https://github.com/yausername/youtubedl-android) by yausername, which bundle Python and [FFmpeg](https://ffmpeg.org)
 
-**Fonts:** Lora, Newsreader, Manrope, Atkinson
+**UI reference**
+- Spotui, an open-source Jetpack Compose Spotify-style player (GPL-3.0), used only as a reference for how the native UI should look and feel. No Spotui code or assets are included.
 
 ---
 

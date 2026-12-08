@@ -311,7 +311,7 @@ class DownloadForegroundService : Service() {
 
             pendingResultDismiss?.let { mainHandler.removeCallbacks(it) }
 
-            val tapIntent = Intent(context, MainActivity::class.java).apply {
+            val tapIntent = Intent(context, com.scell.moonlight.ui.ComposeActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
             val tap = PendingIntent.getActivity(
@@ -377,7 +377,7 @@ class DownloadForegroundService : Service() {
         }
 
         private fun buildForegroundNotification(context: Context, state: DownloadNotifState): Notification {
-            val tapIntent = Intent(context, MainActivity::class.java).apply {
+            val tapIntent = Intent(context, com.scell.moonlight.ui.ComposeActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
             val tap = PendingIntent.getActivity(

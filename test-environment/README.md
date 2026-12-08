@@ -1,5 +1,7 @@
 # Moonlight — PC Virtual Test Environment
 
+> **Note (v2.00.00+):** This PC browser harness was built for the **legacy v1.x WebView/JavaScript UI** (`app/src/main/assets/*.js`, `MainActivity.kt`), which was removed when Moonlight migrated to native Jetpack Compose in `v2.00.00`. It is kept for reference only and does not run the Compose UI.
+
 This directory contains a complete virtual environment and testing harness to run, test, and interactively develop the **Moonlight** music player web interface directly on PC in any standard desktop browser (Chrome, Edge, Firefox), without requiring an Android device or emulator.
 
 ---

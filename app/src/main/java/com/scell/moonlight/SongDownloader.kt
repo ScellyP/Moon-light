@@ -95,6 +95,13 @@ class SongDownloader private constructor(
             return m.contains("not a bot") || m.contains("sign in to confirm")
         }
 
+        /** Does this failure say that a signed-in account could help? */
+        fun needsAccount(message: String?): Boolean {
+            val m = (message ?: "").lowercase()
+            return isBotCheck(m) || m.contains("sign in") || m.contains("log in") || m.contains("age") && m.contains("restrict") ||
+                m.contains("confirm your age") || m.contains("members-only") || m.contains("private video") || m.contains("members only")
+        }
+
         /** The old music folder (one sub-folder per playlist). Still read, never written to by downloads. */
         const val AUDIO_DIR = "/storage/emulated/0/Novel/Audio"
 
@@ -325,7 +332,9 @@ class SongDownloader private constructor(
     }
 
     /** One song of a bulk download, as the Download tab lists it. */
-    private class BulkItem(val name: String, val videoId: String, val cover: String) {
+    private class BulkItem(name: String, val videoId: String, val cover: String) {
+        @Volatile var name = name                // the pencil in the Download tab may change it while the song waits
+        @Volatile var crop: FloatArray? = null   // corner and side of the part of the thumbnail chosen as cover
         @Volatile var state = "waiting"          // waiting | downloading | done | skipped | failed | cancelled
         @Volatile var error = ""
     }
@@ -360,6 +369,21 @@ class SongDownloader private constructor(
     }
 
     /** The bulk downloads of this app session, for the list in the Download tab. */
+    /** Changes a song that is still waiting in a bulk download: its name and which part of the picture becomes the cover.
+     *  [size] below 0 puts the whole picture back. Returns false when the song already started or is not found. */
+    fun bulkEdit(batchId: String, index: Int, name: String, x: Float, y: Float, size: Float): Boolean {
+        val item = bulkBatches.firstOrNull { it.id == batchId }?.items?.getOrNull(index) ?: return false
+        if (item.state != "waiting") return false
+        val clean = SongNames.cleanSongName(name)
+        if (clean.isNotEmpty()) item.name = clean
+        item.crop = when {
+            size < 0f -> null
+            x.isNaN() || y.isNaN() || size.isNaN() || x < 0f || y < 0f || x > 1f || y > 1f || size < 0.05f || size > 1f -> item.crop
+            else -> floatArrayOf(x, y, size)
+        }
+        return true
+    }
+
     fun bulkStateJson(): String {
         val out = org.json.JSONArray()
         for (batch in bulkBatches) {
@@ -482,6 +506,7 @@ class SongDownloader private constructor(
                     var saved = false
                     if (err == null && !batch.cancelled && song != null) {
                         val dest = File(songsDir, "${item.name}.mp3")
+                        item.crop?.let { c -> cropCoverInPlace(song, c) }
                         saved = song.renameTo(dest) ||
                             try { song.copyTo(dest, true); song.delete(); true } catch (_: Exception) { false }
                         if (saved) addToUnsorted(dest, item.name)
@@ -512,6 +537,19 @@ class SongDownloader private constructor(
             endBulk(batch, completed, skipped, failed)
             report(if (batch.cancelled) "cancelled" else "done", "")
         }
+    }
+
+    /** Replaces the song's embedded picture with the chosen part of it. Best effort: on any problem the file stays as it was. */
+    private fun cropCoverInPlace(song: File, c: FloatArray) {
+        val temp = File(song.parentFile, ".crop_" + UUID.randomUUID().toString().take(8) + ".part")
+        try {
+            val cover = CoverCrop.crop(Id3Tag.readCover(song), c[0], c[1], c[2]) ?: return
+            Id3Tag.copyWith(song, temp, null, cover, null)
+            if (temp.length() > 0 && !(song.delete() && temp.renameTo(song))) {
+                if (!song.exists()) temp.copyTo(song, true)
+            }
+        } catch (_: Exception) {
+        } finally { temp.delete() }
     }
 
     /** Lists a new download in "Unsorted". Best effort: the song stays in Songs either way. */
@@ -597,17 +635,33 @@ class SongDownloader private constructor(
                 return@execute
             }
             try {
-                val request = YoutubeDLRequest(url)
-                    .addOption("--flat-playlist")
-                    .addOption("--dump-single-json")
-                    .addOption("--no-warnings")
-                cookiesCopy(appContext.cacheDir)?.let { request.addOption("--cookies", it.absolutePath) }
                 val out = StringBuilder()
-                YoutubeDL.getInstance().execute(request, jobId) { _, _, line -> out.appendLine(line) }
+                // Without the account first; a private playlist (or a refusal) gets one more try with it.
+                for (withAccount in listOf(false, true)) {
+                    val request = YoutubeDLRequest(url)
+                        .addOption("--flat-playlist")
+                        .addOption("--dump-single-json")
+                        .addOption("--no-warnings")
+                    if (withAccount) {
+                        val cookies = cookiesCopy(appContext.cacheDir) ?: break
+                        request.addOption("--cookies", cookies.absolutePath)
+                    }
+                    out.setLength(0)
+                    try {
+                        YoutubeDL.getInstance().execute(request, jobId) { _, _, line -> out.appendLine(line) }
+                        break
+                    } catch (e: YoutubeDL.CanceledException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (withAccount || cookiesCopy(appContext.cacheDir) == null) throw e
+                    }
+                }
                 val json = org.json.JSONObject(out.toString().trim())
                 val title = json.optString("title", "Playlist")
                 val entries = json.optJSONArray("entries") ?: org.json.JSONArray()
                 val tracks = org.json.JSONArray()
+                val titles = org.json.JSONArray()
+                val artists = org.json.JSONArray()
                 for (i in 0 until entries.length()) {
                     val entry = entries.optJSONObject(i) ?: continue
                     val trackUrl = entry.optString("url").takeIf { it.isNotBlank() }
@@ -617,10 +671,14 @@ class SongDownloader private constructor(
                     val full = if (trackUrl.startsWith("http")) trackUrl
                                else "https://www.youtube.com/watch?v=$trackUrl"
                     tracks.put(full)
+                    titles.put(entry.optString("title", ""))
+                    artists.put((entry.optString("uploader", "").ifEmpty { entry.optString("channel", "") }).removeSuffix(" - Topic"))
                 }
                 val result = org.json.JSONObject()
                     .put("title", cleanFolderNameKt(title))
                     .put("tracks", tracks)
+                    .put("titles", titles)
+                    .put("artists", artists)
                 main.post {
                     onPage("onPlaylistInfo", "${org.json.JSONObject.quote(jobId)}, ${result}")
                 }
@@ -830,6 +888,35 @@ class SongDownloader private constructor(
         }
     }
 
+    /**
+     * The direct audio link of a YouTube video, so it can be played without downloading it. Blocking (starts yt-dlp,
+     * then talks to YouTube): call off the main thread. Null when it cannot be found. Links expire after a few hours.
+     */
+    fun resolveStreamUrl(videoId: String): String? {
+        if (ensureEngine() != null) return null
+        fun ask(fallbackClients: Boolean, withAccount: Boolean = false): String? = try {
+            val request = YoutubeDLRequest("https://www.youtube.com/watch?v=$videoId")
+                .addOption("--no-playlist")
+                .addOption("-f", "bestaudio[ext=m4a]/bestaudio")
+                .addOption("--no-warnings")
+            if (fallbackClients) request.addOption("--extractor-args", FALLBACK_CLIENTS)
+            if (withAccount) cookiesCopy(appContext.cacheDir)?.let { request.addOption("--cookies", it.absolutePath) }
+            YoutubeDL.getInstance().getInfo(request).url?.takeIf { it.startsWith("http") }
+        } catch (e: Exception) { null }
+        // Streaming never used to refresh yt-dlp, so after YouTube changed something it stayed broken until a
+        // download happened to update it. Refresh here too, and once more by force when everything failed.
+        refreshYtDlpIfDue()
+        ask(false)?.let { return it }
+        ask(true)?.let { return it }
+        // The signed-in account is the last resort (age-restricted or members-only videos).
+        if (cookiesCopy(appContext.cacheDir) != null) ask(false, true)?.let { return it }
+        val prefs = appContext.getSharedPreferences("song_downloader", android.content.Context.MODE_PRIVATE)
+        if (System.currentTimeMillis() - prefs.getLong("ytdlpForcedAt", 0L) < 30L * 60 * 1000) return null
+        prefs.edit().putLong("ytdlpForcedAt", System.currentTimeMillis()).apply()
+        if (updateYtDlp() == null) return null
+        return ask(false) ?: ask(true)
+    }
+
     private fun runStage(jobId: String, url: String) {
         if (!SongNames.isWebLink(url)) return report(jobId, "failed", "That doesn't look like a web link.")
         ensureEngine()?.let { return report(jobId, "failed", it) }
@@ -933,11 +1020,19 @@ class SongDownloader private constructor(
             runDir.listFiles()?.forEach { it.deleteRecursively() }
             if (download(jobId, url, runDir, tmpDir, fallbackClients = true) == null) error = null
         }
+        // Last resort: the signed-in account (needed for age-restricted, members-only or private videos, or a bot check).
+        if (error != null && !isStopped() && needsAccount(error) && cookiesCopy(tmpDir) != null) {
+            for (clients in listOf(false, true)) {
+                runDir.listFiles()?.forEach { it.deleteRecursively() }
+                if (download(jobId, url, runDir, tmpDir, fallbackClients = clients, useCookies = true) == null) { error = null; break }
+                if (isStopped()) break
+            }
+        }
         return error
     }
 
     /** Runs yt-dlp once. Returns null on success, else the message to show. */
-    private fun download(jobId: String, url: String, runDir: File, tmpDir: File, fallbackClients: Boolean = false): String? {
+    private fun download(jobId: String, url: String, runDir: File, tmpDir: File, fallbackClients: Boolean = false, useCookies: Boolean = false): String? {
         // Same settings as the old script: best audio, converted to mp3 (quality 0), metadata and
         // cover art embedded, one video only.
         val request = YoutubeDLRequest(url)
@@ -957,8 +1052,8 @@ class SongDownloader private constructor(
             .addOption("-P", "temp:" + tmpDir.absolutePath)
             .addOption("-o", "%(title)s.%(ext)s")
             .addOption("--no-warnings")
-        // Your own cookies, when you put a cookies.txt in the Moonlight folder (a copy is used, see COOKIES_FILE).
-        cookiesCopy(tmpDir)?.let { request.addOption("--cookies", it.absolutePath) }
+        // The account's cookies are a fallback, only used on a retry (see [needsAccount]): most songs need no sign-in.
+        if (useCookies) cookiesCopy(tmpDir)?.let { request.addOption("--cookies", it.absolutePath) }
         if (fallbackClients) request.addOption("--extractor-args", FALLBACK_CLIENTS)
         var lastProgressAt = 0L
         return try {

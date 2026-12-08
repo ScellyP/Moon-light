@@ -6,9 +6,9 @@ name: Build Testing APK
 #   "Moonlight Testing", so it installs side by side with the live app.
 #
 # Publishes a GitHub Release for every push, tagged "testing-<run number>" so one
-# test build never overwrites another even when version.js wasn't bumped. The
+# test build never overwrites another even when appVersion wasn't bumped. The
 # Release is marked PRE-RELEASE: it shows on the repo's Releases page for anyone
-# to download by hand, but GET /releases/latest (what AppUpdater.kt polls) always
+# to download by hand, but GET /releases/latest (what live AppUpdate.kt polls) always
 # skips pre-releases, so the live app's in-app updater never sees a test build.
 # The apk is also kept as a run Artifact, same as before.
 
@@ -117,13 +117,13 @@ jobs:
           if-no-files-found: error
 
       # Tag includes the run number so every push gets its own Release, even when
-      # version.js wasn't bumped between test builds. --prerelease keeps it out of
-      # GET /releases/latest, so AppUpdater.kt (the live app's updater) never sees it.
+      # appVersion wasn't bumped between test builds. --prerelease keeps it out of
+      # GET /releases/latest, so the live app's updater (AppUpdate.kt) never sees it.
       - name: Publish pre-release GitHub Release (for manual testing downloads only)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VER=$(grep -oE "APP_VERSION = 'v[0-9]+\.[0-9]+\.[0-9]+" app/src/main/assets/version.js | grep -oE "v[0-9]+\.[0-9]+\.[0-9]+" || true)
+          VER=$(grep -oE 'appVersion[[:space:]]*=[[:space:]]*"v[0-9]+\.[0-9]+\.[0-9]+"' app/build.gradle | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' || true)
           TAG="testing-${VER:-build}-${{ github.run_number }}"
           APK="moonlight-testing-$TAG.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK"

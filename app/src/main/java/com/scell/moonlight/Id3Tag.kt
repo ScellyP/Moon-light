@@ -161,7 +161,7 @@ object Id3Tag {
      * is. [title] "" is treated like null. [sourceUrl] must be an ASCII web address (anything else is ignored).
      */
     @Throws(IOException::class)
-    fun copyWith(src: File, dst: File, title: String?, cover: ByteArray?, sourceUrl: String?) {
+    fun copyWith(src: File, dst: File, title: String?, cover: ByteArray?, sourceUrl: String?, loudness: DoubleArray? = null) {
         RandomAccessFile(src, "r").use { raf ->
             val length = raf.length()
             val tag = parse(raf)
@@ -175,12 +175,18 @@ object Id3Tag {
                 if (newTitle != null && id == "TIT2") continue
                 if (cover != null && id == "APIC") continue
                 if (url != null && id == "WOAS") continue
+                if (loudness != null && id == "TXXX" && txxxDescription(f).startsWith("MOONLIGHT_")) continue
                 kept.write(f)
             }
             val added = ByteArrayOutputStream()
             if (newTitle != null) added.write(titleFrame(newTitle, major))
             if (cover != null) added.write(coverFrame(cover, major))
             if (url != null) added.write(frame("WOAS", url.toByteArray(Charsets.ISO_8859_1), major))
+            if (loudness != null) {
+                added.write(textFrame("MOONLIGHT_LUFS", "%.2f".format(java.util.Locale.ROOT, loudness[0]), major))
+                added.write(textFrame("MOONLIGHT_TRUE_PEAK", "%.2f".format(java.util.Locale.ROOT, loudness[1]), major))
+                added.write(textFrame("MOONLIGHT_ANALYSIS_VERSION", loudness[2].toInt().toString(), major))
+            }
             val bodySize = added.size() + kept.size()
 
             dst.outputStream().buffered().use { out ->
@@ -221,6 +227,45 @@ object Id3Tag {
                 }
             }
         }
+    }
+
+    /** The description of a TXXX frame (Latin-1 or UTF-8/16 as the frame says), or "" when it cannot be read. */
+    private fun txxxDescription(f: ByteArray): String {
+        if (f.size <= 12) return ""
+        return try {
+            val b = f.copyOfRange(10, f.size)
+            val enc = b[0].toInt()
+            decode(enc, b, 1, termStart(b, 1, enc)).trim()
+        } catch (e: Exception) { "" }
+    }
+
+    /** What Moonlight measured for the song: [lufs, peak in dB, analysis version], or null when the tag has none. */
+    fun readLoudness(file: File): DoubleArray? {
+        return try {
+            RandomAccessFile(file, "r").use { raf ->
+                var lufs: Double? = null; var peak: Double? = null; var ver: Double? = null
+                for (f in parse(raf).frames) {
+                    if (idOf(f) != "TXXX" || f.size <= 12) continue
+                    val b = f.copyOfRange(10, f.size)
+                    val enc = b[0].toInt()
+                    val valueStart = endOfText(b, 1, enc)
+                    if (valueStart < 0 || valueStart > b.size) continue
+                    val desc = decode(enc, b, 1, termStart(b, 1, enc)).trim()
+                    val v = decode(enc, b, valueStart, b.size).substringBefore('\u0000').trim().toDoubleOrNull() ?: continue
+                    when (desc) { "MOONLIGHT_LUFS" -> lufs = v; "MOONLIGHT_TRUE_PEAK" -> peak = v; "MOONLIGHT_ANALYSIS_VERSION" -> ver = v }
+                }
+                if (lufs != null && peak != null && ver != null) doubleArrayOf(lufs, peak, ver) else null
+            }
+        } catch (e: Exception) { null }
+    }
+
+    /** A TXXX frame (Latin-1 description and value). */
+    private fun textFrame(description: String, value: String, major: Int): ByteArray {
+        val payload = ByteArrayOutputStream()
+        payload.write(0)
+        payload.write(description.toByteArray(Charsets.ISO_8859_1)); payload.write(0)
+        payload.write(value.toByteArray(Charsets.ISO_8859_1))
+        return frame("TXXX", payload.toByteArray(), major)
     }
 
     private fun frame(id: String, payload: ByteArray, major: Int): ByteArray {

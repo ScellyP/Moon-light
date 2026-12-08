@@ -11,12 +11,14 @@ android {
         applicationId "com.scell.moonlight"
         minSdk 24
         targetSdk 34
+        // Human-facing version (used by GitHub Releases tag, What's New, and in-app updater).
+        def appVersion = "v2.00.00"
         // Every GitHub Actions run has a higher number than the last, so each
         // new APK is a valid *update* over the installed one (Android refuses
         // to install an APK whose versionCode is lower than the installed one).
         def runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
         versionCode runNumber
-        versionName "1.0.${runNumber}"
+        versionName appVersion
 
         // The bundled yt-dlp/Python/ffmpeg (see the dependencies below) come with native libraries
         // for four CPU types; real phones are arm64-v8a (or, rarely, armeabi-v7a). Leaving the
@@ -39,6 +41,9 @@ android {
         // The testing workflow sets APP_ID_SUFFIX=.testing; live builds leave it unset.
         def isTesting = idSuffix.contains("testing")
         buildConfigField "String", "BUILD_VARIANT", isTesting ? '"testing"' : '"release"'
+        buildConfigField "String", "APP_VERSION", "\"${appVersion}\""
+        // "owner/repo" of the repository the workflow publishes the builds to (defaults to ScellyP/Moon-light locally).
+        buildConfigField "String", "UPDATE_REPO", "\"${System.getenv('GITHUB_REPOSITORY') ?: 'ScellyP/Moon-light'}\""
     }
 
     // youtubedl-android starts Python and ffmpeg as programs out of the app's native-library folder,
@@ -86,8 +91,7 @@ android {
         release {
             signingConfig hasSharedKey ? signingConfigs.shared : signingConfigs.debug
             // R8 removes unused code and optimises the rest. It does NOT rename
-            // anything (-dontobfuscate in proguard-rules.pro), so stack traces in
-            // crash_log.txt stay readable. Resource shrinking is not enabled.
+            // anything (-dontobfuscate in proguard-rules.pro), so stack traces stay readable.
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
@@ -95,6 +99,13 @@ android {
 
     buildFeatures {
         buildConfig true
+        compose true
+    }
+
+    // Compose compiler 1.5.14 is the release built for Kotlin 1.9.24 (this project's Kotlin version),
+    // so Stage 0 does not have to touch the Kotlin/AGP toolchain.
+    composeOptions {
+        kotlinCompilerExtensionVersion '1.5.14'
     }
 
     compileOptions {
@@ -108,15 +119,25 @@ android {
 }
 
 dependencies {
+    // --- Jetpack Compose UI (Spotui-style native UI; see docs/COMPOSE_MIGRATION.md) ---
+    // BOM 2024.06.00 is the same one Spotui uses and builds against compileSdk 34.
+    implementation platform('androidx.compose:compose-bom:2024.06.00')
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-graphics'
+    implementation 'androidx.compose.ui:ui-tooling-preview'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-core'
+    implementation 'androidx.activity:activity-compose:1.9.2'
+    implementation 'androidx.navigation:navigation-compose:2.7.7'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.2'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.8.2'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
+    debugImplementation 'androidx.compose.ui:ui-tooling'
+
     implementation 'androidx.activity:activity-ktx:1.9.2'
     implementation 'androidx.documentfile:documentfile:1.0.1'
     implementation 'androidx.core:core-ktx:1.13.1'
-
-    // Serves the app's own page from an https origin
-    // (https://appassets.androidplatform.net/) instead of file:// — see
-    // MainActivity.kt's WebViewAssetLoader setup. 1.11.0 builds against
-    // compileSdk 34, matching this project.
-    implementation 'androidx.webkit:webkit:1.11.0'
+    implementation 'androidx.core:core-splashscreen:1.0.1'
 
     // Real background audio playback (PlaybackService.kt): ExoPlayer for
     // decoding/playback, media3-session for the MediaSession that gives
