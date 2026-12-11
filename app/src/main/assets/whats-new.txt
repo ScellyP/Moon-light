@@ -2,6 +2,8 @@
 // The version is added automatically.
 
 ## Highlights
+- **Update 2.00.02** — a maintenance release: the release pipeline now double-checks that every new version is published as the latest release, so the in-app updater always finds it. No changes to how the app looks or plays
+- **Security fix** — a path-traversal hole (reading files outside the folder through `..` in a URL) is closed in the developer test server. Nothing changes in how the app looks or plays; updating is recommended
 - **Native Jetpack Compose UI (Moonlight 2.0)** — rebuilt from the ground up with native Android Compose screens (replacing the WebView UI), smoother transitions, edge-to-edge layout, and a new splash screen
 - **YouTube Music Home & history sync** — browse YouTube Music recommendation shelves on Home, stream tracks with a Download button in Now Playing, and optionally sync plays and likes to your YouTube Music history in Settings
 - **Spotify playlist import** — paste a shared public Spotify playlist or album link to look up tracks on YouTube Music and download them into a matching playlist

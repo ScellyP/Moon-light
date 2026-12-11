@@ -27,7 +27,28 @@ const MIME_TYPES = {
   '.txt':  'text/plain; charset=utf-8'
 };
 
+// Resolve `rel` against `root` and verify the result cannot escape `root`
+// via `..` segments, absolute paths, or symlink-style tricks. Returns null
+// if the resolved path would land outside root.
+function safeJoin(root, rel) {
+  const resolvedRoot = path.resolve(root);
+  const target = path.join(resolvedRoot, rel);
+  const resolvedTarget = path.resolve(target);
+  if (
+    resolvedTarget !== resolvedRoot &&
+    !resolvedTarget.startsWith(resolvedRoot + path.sep)
+  ) {
+    return null;
+  }
+  return resolvedTarget;
+}
+
 function serveFile(res, filePath, transform) {
+  if (filePath === null) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('403 Forbidden');
+    return;
+  }
   fs.readFile(filePath, (err, data) => {
     if (err) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -91,7 +112,7 @@ const server = http.createServer((req, res) => {
   // App asset files (/app/*)
   if (pathname.startsWith('/app/')) {
     const rel = pathname.slice('/app/'.length);
-    const target = path.join(ASSETS_DIR, rel);
+    const target = safeJoin(ASSETS_DIR, rel);
     serveFile(res, target);
     return;
   }
@@ -99,20 +120,20 @@ const server = http.createServer((req, res) => {
   // Test environment files (/test-environment/*)
   if (pathname.startsWith('/test-environment/')) {
     const rel = pathname.slice('/test-environment/'.length);
-    const target = path.join(TEST_ENV_DIR, rel);
+    const target = safeJoin(TEST_ENV_DIR, rel);
     serveFile(res, target);
     return;
   }
 
   // Fallback: check test-environment then assets
-  const candidateTest = path.join(TEST_ENV_DIR, pathname);
-  if (fs.existsSync(candidateTest) && fs.statSync(candidateTest).isFile()) {
+  const candidateTest = safeJoin(TEST_ENV_DIR, pathname);
+  if (candidateTest && fs.existsSync(candidateTest) && fs.statSync(candidateTest).isFile()) {
     serveFile(res, candidateTest);
     return;
   }
 
-  const candidateApp = path.join(ASSETS_DIR, pathname);
-  if (fs.existsSync(candidateApp) && fs.statSync(candidateApp).isFile()) {
+  const candidateApp = safeJoin(ASSETS_DIR, pathname);
+  if (candidateApp && fs.existsSync(candidateApp) && fs.statSync(candidateApp).isFile()) {
     serveFile(res, candidateApp);
     return;
   }
