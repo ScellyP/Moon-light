@@ -114,16 +114,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG=$(grep -oE 'appVersion[[:space:]]*=[[:space:]]*"v[0-9]+\.[0-9]+\.[0-9]+"' app/build.gradle | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')
+          set -euo pipefail
+          TAG=$(grep -oE 'appVersion[[:space:]]*=[[:space:]]*"v[0-9]+\.[0-9]+\.[0-9]+"' app/build.gradle | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)
           if [ -z "$TAG" ]; then
-            echo "::warning::Could not read appVersion from app/build.gradle - no Release published."
-            exit 0
+            echo "::error::Could not read appVersion from app/build.gradle - no Release published."
+            exit 1
           fi
+          echo "Publishing release $TAG"
           APK="moonlight-$TAG.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --clobber
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG exists - replacing its APK."
+            gh release upload "$TAG" "$APK" --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" "$APK" --target "${{ github.sha }}" \
-              --title "Moonlight $TAG" --notes "Built from commit ${{ github.sha }}." --latest
+            gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "${{ github.sha }}" \
+              --title "Moonlight $TAG" --notes "Built from commit ${{ github.sha }}."
           fi
+          # Whatever state an older release was left in (draft, pre-release), make this one a normal, latest release:
+          # the in-app updater only sees published releases that are not marked as pre-release.
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
+          echo "Published: $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url -q .url)"
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 5
