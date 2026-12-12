@@ -185,6 +185,18 @@ class PlaybackService : MediaSessionService() {
                 .build()
         }
 
+        // Every Play that reaches the session (notification, lock screen, headset, Bluetooth, the app's own
+        // controls) passes here: at media volume 0 it is refused and "Volume is 0" is shown instead.
+        override fun play() {
+            if (com.scell.moonlight.player.VolumeGuard.refuse(applicationContext)) return
+            super.play()
+        }
+
+        override fun setPlayWhenReady(playWhenReady: Boolean) {
+            if (playWhenReady && com.scell.moonlight.player.VolumeGuard.refuse(applicationContext)) return
+            super.setPlayWhenReady(playWhenReady)
+        }
+
         override fun seekToNext() = queueNavigationListener?.onSkipToNext() ?: Unit
         override fun seekToNextMediaItem() = queueNavigationListener?.onSkipToNext() ?: Unit
         override fun seekToPrevious() = queueNavigationListener?.onSkipToPrevious() ?: Unit

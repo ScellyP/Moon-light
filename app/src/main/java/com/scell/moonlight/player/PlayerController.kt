@@ -183,6 +183,7 @@ object PlayerController {
 
     /** Plays [startId] and queues [ids] (the visible list) around it. */
     fun play(ids: List<String>, startId: String) {
+        if (VolumeGuard.refuse(appContext)) return          // media volume is 0: nothing starts
         queue.buildFrom(ids, startId)
         if (!queue.shuffle) queue.jumpTo(startId)
         queue.current?.let { load(it) }
@@ -200,6 +201,7 @@ object PlayerController {
 
     /** The shuffle button on a song list: a fresh shuffle of [ids] that does not open with the song just played. */
     fun startShuffle(ids: List<String>) {
+        if (VolumeGuard.refuse(appContext)) return
         val now = android.os.SystemClock.uptimeMillis()
         if (now - lastShuffleStart < 600) return        // a double tap must not restart the shuffle twice
         lastShuffleStart = now
@@ -211,6 +213,7 @@ object PlayerController {
     fun togglePlay() {
         val c = controller ?: return
         if (loadingStream && !c.isPlaying) return      // the chosen song is still loading; it starts by itself
+        if (!c.isPlaying && VolumeGuard.refuse(appContext)) return      // Play at volume 0 is refused; Pause always works
         if (c.isPlaying) {
             c.pause()
         } else if (c.currentMediaItem != null && c.playbackState != Player.STATE_ENDED) {
@@ -221,6 +224,7 @@ object PlayerController {
     }
 
     fun next() {
+        if (VolumeGuard.refuse(appContext)) return
         if (!state.nextReady) {
             appContext?.let { android.widget.Toast.makeText(it, "Getting the next song ready...", android.widget.Toast.LENGTH_SHORT).show() }
             prefetchAhead()         // in case the last try failed: ask again
@@ -236,12 +240,14 @@ object PlayerController {
             seekTo(0)
             return
         }
+        if (VolumeGuard.refuse(appContext)) return      // another song would start: refused at volume 0
         queue.previous()?.let { load(it) }
     }
 
     /** The cover pager landed on position [index] of the play order. */
     fun playIndex(index: Int) {
         if (index == queue.index) return
+        if (VolumeGuard.refuse(appContext)) return
         queue.seekIndex(index)?.let { load(it) }
     }
 
