@@ -17,9 +17,13 @@ object SongSimilarity {
         "visualizer", "visualiser", "remastered", "explicit", "ft", "feat", "featuring", "prod", "topic", "vevo",
     )
 
+    // Compiled once: building a Regex is slow, and this runs for every song in the library.
+    private val accentMarks = Regex("\\p{M}+")
+    private val notLettersOrDigits = Regex("[^\\p{L}\\p{N}]+")
+
     private fun normalize(s: String) =
-        Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase()
-            .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        Normalizer.normalize(s, Normalizer.Form.NFD).replace(accentMarks, "").lowercase()
+            .replace(notLettersOrDigits, " ").trim()
 
     fun coreOf(s: String) = Core(normalize(s).split(' ').filter { it.isNotEmpty() && it !in noise })
 
@@ -71,13 +75,28 @@ object SongSimilarity {
         return minOf(0.99, maxOf(contain, jaccard, edit, if (sameSet) 0.97 else 0.0))
     }
 
-    /** Library songs with a name like [name], best first (at most [limit]). */
-    fun find(name: String, tracks: List<Track>, limit: Int = 4, threshold: Double = 0.6): List<Match> {
+    /**
+     * The library's songs with their names already prepared for comparing. Preparing them (accents, punctuation, word lists)
+     * is the slow part, so it is done once per library, off the main thread, not again for every letter typed.
+     */
+    class Index(val tracks: List<Track>) {
+        internal val cores: List<List<Core>> = tracks.map { coresOfSong(it) }
+    }
+
+    /** Library songs with a name like [name], best first (at most [limit]). Fast with a ready [index]. */
+    fun find(name: String, index: Index, limit: Int = 4, threshold: Double = 0.6): List<Match> {
         if (normalize(name).isEmpty()) return emptyList()
         val target = coreOf(name)
-        return tracks.mapNotNull { t ->
-            val score = coresOfSong(t).maxOf { similarity(target, it) }
-            if (score >= threshold) Match(t, score) else null
-        }.sortedByDescending { it.score }.take(limit)
+        val out = ArrayList<Match>()
+        for (i in index.tracks.indices) {
+            var score = 0.0
+            for (c in index.cores[i]) { val v = similarity(target, c); if (v > score) score = v }
+            if (score >= threshold) out.add(Match(index.tracks[i], score))
+        }
+        return out.sortedByDescending { it.score }.take(limit)
     }
+
+    /** Same, for a one-off lookup (builds the index itself). */
+    fun find(name: String, tracks: List<Track>, limit: Int = 4, threshold: Double = 0.6): List<Match> =
+        find(name, Index(tracks), limit, threshold)
 }

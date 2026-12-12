@@ -348,7 +348,18 @@ private fun Stage(playlists: List<String>, vm: PlayerViewModel) {
                 }
                 if (hint.isNotEmpty()) Text(hint, color = tint.muted, fontSize = 13.sp)
                 val allTracks by vm.tracks.collectAsState()
-                val similar = remember(text, allTracks) { com.scell.moonlight.player.SongSimilarity.find(text, allTracks) }
+                // Looking for similar songs is slow on a big library, so it must not run on the main thread for every letter:
+                // the library is prepared once in the background, and the search waits for a short pause in typing.
+                var index by remember { mutableStateOf<com.scell.moonlight.player.SongSimilarity.Index?>(null) }
+                LaunchedEffect(allTracks) {
+                    index = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.scell.moonlight.player.SongSimilarity.Index(allTracks) }
+                }
+                var similar by remember { mutableStateOf(emptyList<com.scell.moonlight.player.SongSimilarity.Match>()) }
+                LaunchedEffect(text, index) {
+                    val ready = index ?: return@LaunchedEffect
+                    delay(300)
+                    similar = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.scell.moonlight.player.SongSimilarity.find(text, ready) }
+                }
                 if (similar.isNotEmpty()) {
                     val same = similar.firstOrNull { it.exact }
                     Text(
