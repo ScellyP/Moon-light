@@ -68,6 +68,38 @@ object SongOps {
         return edits().clear(f)
     }
 
+    /**
+     * Cuts the song to [startMs]..[endMs] (the part kept), for good, in the same file: no re-encoding, tags and cover stay.
+     * Null when it worked, else the message to show. A chapter song keeps its place in the video: the range it covers there is
+     * moved with the cut.
+     */
+    fun trim(track: Track, startMs: Long, endMs: Long): String? {
+        val f = fileOf(track) ?: return "The song file could not be found."
+        if (!f.name.endsWith(".mp3", ignoreCase = true)) return "Only MP3 songs can be cut."
+        return try {
+            val total = com.scell.moonlight.Mp3Trim.durationMs(f)
+            if (total <= 0) return "The song could not be read."
+            com.scell.moonlight.Mp3Trim.validate(startMs, endMs, total)?.let { return it }
+            val kept = com.scell.moonlight.Mp3Trim.trimInPlace(f, startMs, Math.min(endMs, total))
+            try {
+                val lib = library()
+                val ref = lib.refFor(f)
+                val range = if (ref != null) lib.chapterRangeOf(ref) else null
+                if (ref != null && range != null) lib.setChapterRange(ref, range.second + startMs, range.second + startMs + kept)
+            } catch (e: Exception) { /* the cut itself is done; only the chapter note is missing */ }
+            null
+        } catch (e: Exception) {
+            e.message ?: "The song could not be cut."
+        }
+    }
+
+    /** The length of the song file in ms (an MP3 is read frame by frame), or -1. Off the main thread. */
+    fun lengthMs(track: Track): Long {
+        val f = fileOf(track) ?: return -1L
+        if (!f.name.endsWith(".mp3", ignoreCase = true)) return -1L
+        return com.scell.moonlight.Mp3Trim.durationMs(f)
+    }
+
     /** Deletes the song FILE for good and forgets it in the playlist files and edits. True when the file is gone. */
     fun delete(track: Track): Boolean {
         val f = fileOf(track) ?: return false

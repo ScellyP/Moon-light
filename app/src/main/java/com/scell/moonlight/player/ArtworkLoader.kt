@@ -15,10 +15,18 @@ object ArtworkLoader {
     }
     private val withoutArt = java.util.Collections.synchronizedSet(HashSet<String>())
 
+    /** Where the fitted copies are kept (the app's cache folder). Called once at start. */
+    fun init(cacheRoot: java.io.File) { ThumbnailFit.init(cacheRoot) }
+
+    /** Forgets what was read, so covers are read (and fitted) again: after a shared cover changed. */
+    fun clearCache() { cache.evictAll(); withoutArt.clear() }
+
     fun load(path: String): ByteArray? {
         if (path.startsWith(PlaylistCoverStore.PREFIX)) return PlaylistCoverStore.bytesFor(path)
         if (path.startsWith(PodcastHub.IMAGE_PREFIX)) return PodcastHub.imageBytes(path)
         cache.get(path)?.let { return it }
+        // A song of a chapter playlist shows the playlist's cover, so one change reaches every song.
+        if (!YtStream.isOnline(path)) SharedCovers.coverFor(path)?.let { cache.put(path, it); return it }
         if (path in withoutArt) return null
         var bytes = read(path)
         if (bytes == null && PodcastHub.isEpisode(path)) {
@@ -32,7 +40,9 @@ object ArtworkLoader {
     }
 
     private fun read(path: String): ByteArray? {
-        if (YtStream.isOnline(path)) return YtStream.loadCover(path)
+        if (YtStream.isOnline(path)) return YtStream.loadCover(path)?.let { ThumbnailFit.fitBytes(it) }
+        val file = java.io.File(path)
+        ThumbnailFit.cached(file)?.let { return it }                 // a copy that was made to fit earlier
         val r = MediaMetadataRetriever()
         return try {
             r.setDataSource(path)
@@ -43,9 +53,13 @@ object ArtworkLoader {
             while (bounds.outWidth / (sample * 2) >= MAX_PX && bounds.outHeight / (sample * 2) >= MAX_PX) sample *= 2
             val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inSampleSize = sample })
                 ?: return null
+            // Made to fit its square box (frame bars off, the subject kept): the picture in the file stays as it is.
+            val fitted = ThumbnailFit.fit(bmp)
             val out = ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.JPEG, 88, out)
-            out.toByteArray()
+            (fitted ?: bmp).compress(Bitmap.CompressFormat.JPEG, if (fitted != null) 90 else 88, out)
+            val jpeg = out.toByteArray()
+            if (fitted != null) ThumbnailFit.remember(file, jpeg)
+            jpeg
         } catch (e: Exception) {
             null
         } finally {

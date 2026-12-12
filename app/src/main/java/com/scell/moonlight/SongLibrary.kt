@@ -251,8 +251,82 @@ class SongLibrary(
             if (isSafeRef(r) && exSeen.add(r)) excluded.put(r)
         }
         if (excluded.length() > 0) clean.put("excluded", excluded)
+        // A playlist made from a video's chapters remembers where it came from (see [setChapters]).
+        raw.optJSONObject("chapters")?.let { ch ->
+            val meta = JSONObject()
+                .put("url", ch.optString("url").take(500))
+                .put("sig", ch.optString("sig").take(64))
+                .put("sharedCover", ch.optBoolean("sharedCover", true))
+            val off = ch.optJSONObject("offsets")
+            val offsets = JSONObject()
+            if (off != null) {
+                val keys = off.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val a = off.optJSONArray(k)
+                    if (isSafeRef(k) && a != null && a.length() == 2 && offsets.length() < MAX_SONGS) {
+                        offsets.put(k, JSONArray().put(a.optLong(0)).put(a.optLong(1)))
+                    }
+                }
+            }
+            meta.put("offsets", offsets)
+            clean.put("chapters", meta)
+        }
         return clean
     }
+
+    // ---- chapter playlists ------------------------------------------------------------------------
+
+    /**
+     * Marks the playlist called [name] as made from the chapters of the video at [url]: [sig] is the fingerprint of the chapter
+     * list (a later download with another fingerprint is a changed video), [offsets] gives, per song ref, where in the video's
+     * own timeline the song starts and ends (milliseconds), and [sharedCover] says that the playlist's cover is every song's cover.
+     */
+    @Synchronized
+    fun setChapters(name: String, url: String, sig: String, offsets: Map<String, LongArray>, sharedCover: Boolean = true): Boolean {
+        val m = findByName(name) ?: return false
+        val off = JSONObject()
+        for ((ref, range) in offsets) off.put(ref, JSONArray().put(range[0]).put(range[1]))
+        m.put("chapters", JSONObject().put("url", url).put("sig", sig).put("sharedCover", sharedCover).put("offsets", off))
+        return save(m, overwrite = true)
+    }
+
+    /** The "chapters" record of the playlist called [name], or null for an ordinary playlist. */
+    @Synchronized
+    fun chaptersOf(name: String): JSONObject? = findByName(name)?.optJSONObject("chapters")
+
+    /** The chapter playlist that was made from the video at [url], if there is one. */
+    @Synchronized
+    fun findChapterPlaylist(url: String): JSONObject? =
+        readAll().firstOrNull { it.optString("source") != "curated" && it.optJSONObject("chapters")?.optString("url") == url }
+
+    /** The chapter playlists that hold the song [ref]: (playlist name, start ms, end ms) in the video's timeline. */
+    @Synchronized
+    fun chapterRangeOf(ref: String): Triple<String, Long, Long>? {
+        for (m in readAll()) {
+            if (m.optString("source") == "curated") continue
+            val a = m.optJSONObject("chapters")?.optJSONObject("offsets")?.optJSONArray(ref) ?: continue
+            if (a.length() == 2) return Triple(m.optString("name"), a.optLong(0), a.optLong(1))
+        }
+        return null
+    }
+
+    /** After a song of a chapter playlist was cut, its range in the video's timeline follows. */
+    @Synchronized
+    fun setChapterRange(ref: String, startMs: Long, endMs: Long): Boolean {
+        var ok = false
+        for (m in readAll()) {
+            val off = m.optJSONObject("chapters")?.optJSONObject("offsets") ?: continue
+            if (!off.has(ref)) continue
+            off.put(ref, JSONArray().put(startMs).put(endMs))
+            if (save(m, overwrite = true)) ok = true
+        }
+        return ok
+    }
+
+    /** True when the playlist called [name] shares one cover between all its songs. */
+    @Synchronized
+    fun hasSharedCover(name: String): Boolean = findByName(name)?.optJSONObject("chapters")?.optBoolean("sharedCover", false) == true
 
     /**
      * Writes one playlist file next to a .bak of the previous copy (write to .tmp, then rename, so a crash

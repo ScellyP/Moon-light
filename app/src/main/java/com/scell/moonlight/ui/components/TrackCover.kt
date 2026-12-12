@@ -41,7 +41,9 @@ fun TrackCover(
     // Thumbnails (list rows) are decoded smaller than the big covers; both are kept decoded so a row that
     // scrolls back into view shows its cover on the first frame instead of flashing the placeholder.
     val maxPx = if (iconSize <= 30.dp) 256 else 512
-    val key = trackId?.let { "$it#$maxPx" }
+    // The shared-cover stamp is part of the key: when a playlist's cover changes, the covers of its songs load again.
+    val shared = com.scell.moonlight.player.SharedCovers.stamp
+    val key = trackId?.let { "$it#$maxPx#$shared" }
     val art by produceState<ImageBitmap?>(key?.let { CoverBitmaps.get(it) }, key) {
         if (key == null || trackId == null) { value = null; return@produceState }
         val hit = CoverBitmaps.get(key)

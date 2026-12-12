@@ -46,7 +46,12 @@ class WizardItem(val url: String) {
     var jobId = ""
     /** The cut-out chosen for the cover in the naming step (a JPEG), or null for the whole thumbnail. */
     var cropped by mutableStateOf<ByteArray?>(null)
+    /** Set when the video had chapters: they are waiting (cut into files) to become a playlist. */
+    var chapters by mutableStateOf<ChapterPlan?>(null)
 }
+
+/** A video's chapters, downloaded and cut, waiting in the staging folder. [conflict] "changed" = a playlist from this video exists, with other chapters. */
+class ChapterPlan(val dir: String, val title: String, val playlist: String, val count: Int, val conflict: String, val existing: String)
 
 /**
  * The "Download songs" wizard of the Download tab: paste links, download each one into the staging folder, name it,
@@ -55,7 +60,7 @@ class WizardItem(val url: String) {
  * back until Retry or Skip. Lives for the whole session so switching tabs does not lose it.
  */
 object DownloadWizard {
-    enum class Step { PASTE, DOWNLOAD, NAME, PLAYLIST, NEWPLAYLIST, PLACING, PLACEFAIL, DONE }
+    enum class Step { PASTE, DOWNLOAD, NAME, PLAYLIST, NEWPLAYLIST, CHAPTERCHOICE, PLACING, PLACEFAIL, DONE }
 
     private const val MAX_LINKS = 50
 
@@ -144,6 +149,48 @@ object DownloadWizard {
         pump()
     }
 
+    /** The video had chapters: they are cut and waiting. Without a clash they become a playlist right away; if a playlist from this video exists (with other chapters) the user decides. */
+    private fun chaptersStaged(item: WizardItem, text: String) {
+        val plan = try {
+            val j = JSONObject(text)
+            ChapterPlan(j.getString("dir"), j.optString("title"), j.optString("playlist"), j.optInt("count"), j.optString("conflict"), j.optString("existing"))
+        } catch (e: Exception) { stageFailed(item, "The chapters could not be read."); return }
+        item.jobId = ""
+        item.chapters = plan
+        item.name = plan.playlist
+        item.state = "ready"
+        item.percent = 100.0; item.eta = 0; item.speed = ""
+        if (item === current && step == Step.DOWNLOAD) enterChapters(item)
+        pump()
+    }
+
+    private fun enterChapters(item: WizardItem) {
+        val plan = item.chapters ?: return
+        if (plan.conflict == "changed") step = Step.CHAPTERCHOICE else placeChapters(item, "create")
+    }
+
+    private var chapterMode = "create"
+
+    private fun placeChapters(item: WizardItem, mode: String) {
+        val plan = item.chapters ?: return
+        chapterMode = mode
+        val id = "p" + (++seq)
+        jobs[id] = false to item
+        item.jobId = id
+        folder = if (mode == "update" && plan.existing.isNotEmpty()) plan.existing else plan.playlist
+        step = Step.PLACING
+        error = ""
+        val ok = try { downloader().placeChapters(id, plan.dir, mode) } catch (e: Exception) { false }
+        if (!ok) { jobs.remove(id); item.jobId = ""; placeFailed("Could not start adding the chapters") }
+    }
+
+    /** The question for a video whose chapters changed since it was downloaded: replace the old playlist's songs, or make a second playlist. */
+    fun chooseChapters(update: Boolean) {
+        val cur = current ?: return
+        if (step != Step.CHAPTERCHOICE || cur.chapters == null) return
+        placeChapters(cur, if (update) "update" else "create")
+    }
+
     private fun stageFailed(item: WizardItem, message: String) {
         item.jobId = ""
         item.state = "failed"
@@ -178,7 +225,8 @@ object DownloadWizard {
         index++
         message = ""; error = ""; folder = ""
         val next = current
-        step = if (next == null) Step.DONE else if (next.state == "ready") Step.NAME else Step.DOWNLOAD
+        step = if (next == null) Step.DONE else if (next.state == "ready") (if (next.chapters != null) Step.CHAPTERCHOICE else Step.NAME) else Step.DOWNLOAD
+        if (next != null && next.state == "ready" && next.chapters != null) enterChapters(next)
         pump()
     }
 
@@ -223,6 +271,7 @@ object DownloadWizard {
         if (status == "running") return
         jobs.remove(id)
         val ok = status == "done"
+        if (job.first && status == "chapters") { chaptersStaged(job.second, message); return }
         if (job.first) { if (ok) stageDone(job.second, message) else stageFailed(job.second, message); return }
         if (job.second !== current) return
         if (ok) placeDone(job.second, message) else placeFailed(message)
@@ -245,8 +294,9 @@ object DownloadWizard {
     /** "Don't keep this one" (it turned out to be a duplicate): throws away just this downloaded song and moves on. */
     fun dropCurrent() {
         val cur = current ?: return
-        if (step != Step.NAME) return
+        if (step != Step.NAME && step != Step.CHAPTERCHOICE) return
         try { File(cur.path).delete() } catch (e: Exception) { /* staging is cleaned up anyway */ }
+        cur.chapters?.let { try { File(it.dir).deleteRecursively() } catch (e: Exception) { /* staging is cleaned up anyway */ } }
         cur.state = "skipped"
         advance()
     }
@@ -275,8 +325,24 @@ object DownloadWizard {
         return true
     }
 
-    fun retryPlace() { val cur = current; if (step == Step.PLACEFAIL && cur != null) startPlace(cur) }
-    fun backToName() { if (step == Step.PLACEFAIL) step = Step.NAME }
+    fun retryPlace() {
+        val cur = current
+        if (step != Step.PLACEFAIL || cur == null) return
+        if (cur.chapters != null) placeChapters(cur, chapterMode) else startPlace(cur)
+    }
+    fun backToName() {
+        val cur = current ?: return
+        if (step != Step.PLACEFAIL) return
+        val plan = cur.chapters
+        if (plan == null) { step = Step.NAME; return }
+        // Chapters have no naming step: "Skip" throws them away and moves on.
+        try { File(plan.dir).deleteRecursively() } catch (e: Exception) { /* staging is cleaned up anyway */ }
+        cur.state = "skipped"
+        advance()
+    }
+
+    /** True while the song shown is a video's chapters (they get Skip instead of Change name when adding fails). */
+    val currentIsChapters: Boolean get() = current?.chapters != null
 
     /** The X: stop everything and delete what was staged. */
     fun leave() {

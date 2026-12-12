@@ -64,6 +64,7 @@ import com.scell.moonlight.ui.icons.MoonIcons
 import com.scell.moonlight.ui.navigation.LocalBottomChromeHeight
 import com.scell.moonlight.ui.theme.LocalTint
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import java.io.File
 
@@ -246,14 +247,19 @@ private fun androidx.compose.foundation.lazy.LazyListScope.downloadsList(batches
 @Composable
 private fun Pill(label: String, primary: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val tint = LocalTint.current
-    Text(
-        label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-        color = if (primary) tint.accentInk else tint.text,
+    // A centred box: the label stays in the middle of the button, and the button itself is centred by its row (below).
+    Box(
         modifier = modifier.clip(CircleShape)
             .background(if (primary) tint.accent.copy(alpha = if (enabled) 1f else 0.4f) else tint.text.copy(alpha = if (enabled) 0.12f else 0.06f))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 12.dp),
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            color = if (primary) tint.accentInk else tint.text,
+        )
+    }
 }
 
 @Composable
@@ -284,7 +290,7 @@ private fun Stage(playlists: List<String>, vm: PlayerViewModel) {
                     if (Regex("not a bot|sign in to confirm", RegexOption.IGNORE_CASE).containsMatchIn(item.error)) {
                         Pill("Sign in to YouTube", primary = false) { com.scell.moonlight.player.YtAccount.start() }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
                         Pill("Retry", primary = true) { w.retryDownload() }
                         Pill("Skip", primary = false) { w.skip() }
                     }
@@ -313,6 +319,35 @@ private fun Stage(playlists: List<String>, vm: PlayerViewModel) {
                     else TrackCover(item.path, Modifier.fillMaxSize(), 72.dp, RoundedCornerShape(8.dp))
                 }
                 Text("Tap the picture to choose the cover", color = tint.muted, fontSize = 13.sp)
+                // Cut the song before it is saved: the start and the end can be chosen (the file in the staging folder is cut).
+                var trimOpen by remember(item) { mutableStateOf(false) }
+                var trimLength by remember(item) { mutableStateOf(-1L) }
+                var trimBusy by remember(item) { mutableStateOf(false) }
+                val trimScope = androidx.compose.runtime.rememberCoroutineScope()
+                Pill("Trim song", primary = false) {
+                    trimScope.launch {
+                        trimLength = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.scell.moonlight.SongDownloader.getInstance(context.applicationContext).stagedLengthMs(item.path)
+                        }
+                        if (trimLength > 0) trimOpen = true
+                        else android.widget.Toast.makeText(context, "This song could not be read, so it cannot be trimmed", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+                if (trimOpen) com.scell.moonlight.ui.components.TrimDialog(
+                    title = "Trim song", durationMs = trimLength, busy = trimBusy,
+                    onCancel = { trimOpen = false },
+                    onApply = { s, e ->
+                        trimBusy = true
+                        trimScope.launch {
+                            val problem = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                com.scell.moonlight.SongDownloader.getInstance(context.applicationContext).trimStaged(item.path, s, e)
+                            }
+                            trimBusy = false
+                            if (problem == null) { trimOpen = false; android.widget.Toast.makeText(context, "Song trimmed", android.widget.Toast.LENGTH_SHORT).show() }
+                            else android.widget.Toast.makeText(context, problem, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    },
+                )
                 if (cropOpen) {
                     val full = remember(item.path) { try { com.scell.moonlight.Id3Tag.readCover(java.io.File(item.path)) } catch (e: Exception) { null } }
                     if (full == null) { cropOpen = false; android.widget.Toast.makeText(context, "This song has no picture to choose from", android.widget.Toast.LENGTH_SHORT).show() }
@@ -378,18 +413,19 @@ private fun Stage(playlists: List<String>, vm: PlayerViewModel) {
                     add(Triple("No playlist", "All songs", ""))
                 }
                 tiles.chunked(2).forEach { pair ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
                         pair.forEach { (title, sub, target) ->
                             Row(
                                 Modifier.weight(1f).height(60.dp).clip(RoundedCornerShape(8.dp)).background(tint.text.copy(alpha = 0.09f))
                                     .clickable(role = Role.Button) { if (target == null) w.chooseNew() else w.choose(target) }.padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
                             ) {
                                 Icon(if (target == null) MoonIcons.QueueAdd else MoonIcons.MoonMusic, null, tint = tint.text, modifier = Modifier.size(22.dp))
                                 Spacer(Modifier.width(10.dp))
-                                Column {
-                                    Text(title, color = tint.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (sub.isNotEmpty()) Text(sub, color = tint.muted, fontSize = 12.sp)
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(title, color = tint.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                                    if (sub.isNotEmpty()) Text(sub, color = tint.muted, fontSize = 12.sp, textAlign = TextAlign.Center)
                                 }
                             }
                         }
@@ -422,22 +458,34 @@ private fun Stage(playlists: List<String>, vm: PlayerViewModel) {
                     else -> ""
                 }
                 if (hint.isNotEmpty()) Text(hint, color = tint.muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth())
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
                     Pill("Back", primary = false) { w.backToPlaylists() }
                     Pill("Create", primary = true, enabled = cleaned.isNotEmpty()) { w.choose(typed) }
                 }
             }
+            Step.CHAPTERCHOICE -> {
+                val plan = w.current?.chapters
+                StepTitle("This video has changed")
+                Text(
+                    "\u201c${plan?.title ?: ""}\u201d now has ${plan?.count ?: 0} chapters, different from the playlist \u201c${plan?.existing ?: ""}\u201d you made from it before. " +
+                        "Update that playlist (its chapter songs are replaced) or make a new playlist and keep the old one?",
+                    color = tint.muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+                )
+                Pill("Update the playlist", primary = true, modifier = Modifier.fillMaxWidth()) { w.chooseChapters(true) }
+                Pill("Make a new playlist", primary = false, modifier = Modifier.fillMaxWidth()) { w.chooseChapters(false) }
+                Pill("Don\u2019t keep these", primary = false, modifier = Modifier.fillMaxWidth()) { w.dropCurrent() }
+            }
             Step.PLACING -> {
                 CircularProgressIndicator(color = tint.accent, modifier = Modifier.size(36.dp))
-                StepTitle("Adding song…")
-                Text(if (w.folder.isNotEmpty()) "To ${w.folder}" else "To All songs", color = tint.muted, fontSize = 14.sp)
+                StepTitle(if (w.currentIsChapters) "Adding chapters…" else "Adding song…")
+                Text(if (w.folder.isNotEmpty()) "To ${w.folder}" else "To All songs", color = tint.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
             }
             Step.PLACEFAIL -> {
                 StepTitle("Couldn’t add the song")
                 Text(w.error, color = tint.accent, fontSize = 14.sp, textAlign = TextAlign.Center)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
                     Pill("Try again", primary = true) { w.retryPlace() }
-                    Pill("Change name", primary = false) { w.backToName() }
+                    Pill(if (w.currentIsChapters) "Skip" else "Change name", primary = false) { w.backToName() }
                 }
             }
             Step.DONE -> {

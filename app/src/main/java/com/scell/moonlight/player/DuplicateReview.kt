@@ -37,7 +37,9 @@ object DuplicateReview {
     private fun sourceKey(url: String?): String {
         if (url.isNullOrBlank()) return ""
         val m = Regex("(?:youtube\\.com/watch\\?[^#]*\\bv=|youtu\\.be/|youtube\\.com/shorts/)([\\w-]{11})", RegexOption.IGNORE_CASE).find(url)
-        return if (m != null) "yt:" + m.groupValues[1] else url.trim().lowercase().substringBefore('#')
+        // A song cut from a video's chapters is "the video, chapter N": the other chapters of the same video are not its copies.
+        val chapter = com.scell.moonlight.Chapters.chapterNumber(url)?.let { ":c$it" } ?: ""
+        return (if (m != null) "yt:" + m.groupValues[1] else com.scell.moonlight.Chapters.plainUrl(url).trim().lowercase().substringBefore('#')) + chapter
     }
 
     /** Looks for copies in the library; shows the first one to decide. */
@@ -65,9 +67,17 @@ object DuplicateReview {
         fun root(i: Int): Int { var x = i; while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x] }; return x }
         fun join(a: Int, b: Int) { val x = root(a); val y = root(b); if (x != y) parent[y] = x }
 
+        // Each song's source link is read once: it tells a chapter song (which is only ever a copy of the same chapter of the
+        // same video, never of another song with a similar name) and it is the second way copies are found.
+        val sources = Array(n) { i -> try { Id3Tag.readSourceUrl(File(tracks[i].id)) } catch (e: Exception) { null } }
+        // A chapter song cut before the links carried a chapter number is recognised by its playlist: it is left out altogether.
+        val oldChapter = BooleanArray(n) { i ->
+            com.scell.moonlight.Chapters.chapterNumber(sources[i]) == null && SharedCovers.playlistFor(File(tracks[i].id).absolutePath) != null
+        }
         val byKey = HashMap<String, MutableList<Int>>()
         tracks.forEachIndexed { i, t ->
-            if (t.durationSec <= 0) return@forEachIndexed
+            if (t.durationSec <= 0 || oldChapter[i]) return@forEachIndexed
+            if (com.scell.moonlight.Chapters.chapterNumber(sources[i]) != null) return@forEachIndexed
             val title = norm(t.title)
             if (title.isEmpty()) return@forEachIndexed
             val names = t.artist.split(';').map { norm(it) }.filter { it.isNotEmpty() }.sorted()
@@ -81,7 +91,7 @@ object DuplicateReview {
         }
         val bySource = HashMap<String, MutableList<Int>>()
         tracks.forEachIndexed { i, t ->
-            val key = sourceKey(try { Id3Tag.readSourceUrl(File(t.id)) } catch (e: Exception) { null })
+            val key = if (oldChapter[i]) "" else sourceKey(sources[i])
             if (key.isNotEmpty()) bySource.getOrPut(key) { ArrayList() }.add(i)
         }
         bySource.values.forEach { idx -> for (k in 1 until idx.size) join(idx[0], idx[k]) }

@@ -2,6 +2,7 @@
 // The version is added automatically.
 
 ## Highlights
+- Chapter playlists, song trimming, smooth tabs, fitted covers, no gap at the bottom, no play at zero volume
 - **Update 2.00.02** — a maintenance release: the release pipeline now double-checks that every new version is published as the latest release, so the in-app updater always finds it. No changes to how the app looks or plays
 - **Security fix** — a path-traversal hole (reading files outside the folder through `..` in a URL) is closed in the developer test server. Nothing changes in how the app looks or plays; updating is recommended
 - **Native Jetpack Compose UI (Moonlight 2.0)** — rebuilt from the ground up with native Android Compose screens (replacing the WebView UI), smoother transitions, edge-to-edge layout, and a new splash screen
