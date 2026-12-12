@@ -271,7 +271,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
                 if (version.isNotEmpty()) Text("Version $version", color = tint.muted, fontSize = 13.sp)
                 }
             }
-            Spacer(Modifier.height(120.dp))
+            Spacer(Modifier.height(24.dp))      // no dock on this page, so only a little room at the end
         }
     }
 }

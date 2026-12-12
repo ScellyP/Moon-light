@@ -54,6 +54,10 @@ fun NavHostController.navigateToTab(tab: Routes) {
     }
 }
 
+/** Pages that fill the screen with no mini-player and no dock (so they need no room reserved at the bottom). */
+fun hidesBottomChrome(route: String?): Boolean =
+    route == Routes.Settings.route || route == "podcasts" || route == "podcast/{id}" || route == "spotify-import" || route == "moonlight-import"
+
 /**
  * Everything that floats at the bottom: the mini-player (hidden on Now playing, as in the page) above the
  * dock, over a transparent-to-black fade. Written from scratch rather than wrapping Material's NavigationBar.
@@ -64,7 +68,7 @@ fun BottomChrome(navController: NavHostController, modifier: Modifier = Modifier
     val current = backStack?.destination?.route
     val state = PlayerController.state
     val tint = LocalTint.current
-    if (current == Routes.Settings.route || current == "podcasts" || current == "podcast/{id}" || current == "spotify-import" || current == "moonlight-import") return      // a full page, like Spotui's settings: no dock
+    if (hidesBottomChrome(current)) return      // a full page, like Spotui's settings: no dock
 
     Column(modifier = modifier.fillMaxWidth()) {
         // A short fade so lists dim out gradually instead of being cut off by the bar.
