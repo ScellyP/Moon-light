@@ -57,7 +57,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Page { MENU, EDIT, ADD_TO, MOVE_TO, DELETE, SIMILAR }
+private enum class Page { MENU, EDIT, ADD_TO, MOVE_TO, DELETE, SIMILAR, TRIM }
 
 /**
  * The "..." menu of a song (#sp-sheet and song-menu.js): Edit song info, Share song, Like, Add to playlist, Move /
@@ -86,6 +86,7 @@ fun SongSheet(
     val state = PlayerController.state
     val looping = state.currentTrack?.id == track.id && state.repeat == Repeat.ONE
     var page by remember { mutableStateOf(Page.MENU) }
+    val canTrim = !YtStream.isOnline(track.id) && track.id.endsWith(".mp3", ignoreCase = true)      // only an MP3 on the phone can be cut
     var similar by remember { mutableStateOf<List<com.scell.moonlight.YtMusicBrowse.Track>?>(null) }
     androidx.compose.runtime.LaunchedEffect(page) {
         if (page == Page.SIMILAR && similar == null) {
@@ -136,6 +137,7 @@ fun SongSheet(
             when (page) {
                 Page.MENU -> {
                     SheetRow(MoonIcons.Pencil, "Edit song info") { page = Page.EDIT }
+                    if (canTrim) SheetRow(MoonIcons.Pencil, "Trim song") { page = Page.TRIM }
                     if (!YtStream.isOnline(track.id) && com.scell.moonlight.player.LoudnessStore.get(java.io.File(track.id)) == null) {
                         SheetRow(MoonIcons.Refresh, "Measure loudness") {
                             com.scell.moonlight.player.LoudnessWorker.measureSoon(track.id, force = true)
@@ -168,7 +170,30 @@ fun SongSheet(
                     }
                     SheetRow(MoonIcons.Trash, "Delete") { page = Page.DELETE }
                 }
-                Page.EDIT -> EditPage(track, onBack = { page = Page.MENU }) { title, artist, album, reset ->
+                Page.TRIM -> {
+                    BackRow("Trim song") { page = Page.MENU }
+                    var length by remember { mutableStateOf(-2L) }          // -2: still reading the file
+                    var busy by remember { mutableStateOf(false) }
+                    androidx.compose.runtime.LaunchedEffect(track.id) { length = withContext(Dispatchers.IO) { SongOps.lengthMs(track) } }
+                    when {
+                        length == -2L -> Text("Reading the song…", color = tint.muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+                        length <= 0L -> Text("This song could not be read, so it cannot be trimmed.", color = tint.muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+                        else -> TrimDialog(
+                            title = track.title, durationMs = length, busy = busy,
+                            note = "The change cannot be undone. The cover and tags stay.",
+                            onCancel = { page = Page.MENU },
+                            onApply = { s, e ->
+                                busy = true
+                                scope.launch {
+                                    val problem = withContext(Dispatchers.IO) { SongOps.trim(track, s, e) }
+                                    busy = false
+                                    if (problem == null) { say("Trimmed “${track.title}”"); vm.refresh(); onDismiss() } else say(problem)
+                                }
+                            },
+                        )
+                    }
+                }
+                Page.EDIT -> EditPage(track, onBack = { page = Page.MENU }, onTrim = if (canTrim) ({ page = Page.TRIM }) else null) { title, artist, album, reset ->
                     run(if (reset) "Back to the file's info" else "Saved", "Could not save the changes") {
                         if (reset) SongOps.resetEdit(track) else SongOps.saveEdit(track, title, artist, album)
                     }
@@ -239,7 +264,7 @@ fun SongSheet(
 }
 
 @Composable
-private fun EditPage(track: Track, onBack: () -> Unit, onSave: (String, String, String, Boolean) -> Unit) {
+private fun EditPage(track: Track, onBack: () -> Unit, onTrim: (() -> Unit)? = null, onSave: (String, String, String, Boolean) -> Unit) {
     val tint = LocalTint.current
     var title by remember { mutableStateOf(track.title) }
     var artist by remember { mutableStateOf(track.artist) }
@@ -254,6 +279,7 @@ private fun EditPage(track: Track, onBack: () -> Unit, onSave: (String, String, 
     )
     ActionButton("Save", primary = true) { onSave(title, artist, album, false) }
     ActionButton("Reset to the file's info") { onSave("", "", "", true) }
+    if (onTrim != null) ActionButton("Trim this song…") { onTrim() }
 }
 
 @Composable

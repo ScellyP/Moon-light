@@ -94,7 +94,8 @@ object MoonlightFile {
         fun one(s: String) = s.replace(Regex("\\s+"), " ").trim()
         val body = StringBuilder(); var withLink = 0; val seen = HashSet<String>()
         for (t in tracks) {
-            val url = try { Id3Tag.readSourceUrl(File(t.id)) } catch (e: Exception) { null } ?: continue
+            // The chapters of one video all come from one link: it is listed once (importing it makes the playlist again).
+            val url = (try { Id3Tag.readSourceUrl(File(t.id)) } catch (e: Exception) { null } ?: continue).let { com.scell.moonlight.Chapters.plainUrl(it) }
             if (!Regex("^https?://\\S+$").matches(url) || !seen.add(url)) continue
             withLink++
             body.append("# ").append(one(t.title) + (if (t.artist.isNotBlank()) " - " + one(t.artist) else "")).append('\n').append(url).append("\n\n")

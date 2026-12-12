@@ -58,6 +58,7 @@ object PlayerController {
         connecting = true
         val app = context.applicationContext
         appContext = app
+        ArtworkLoader.init(app.cacheDir)         // fitted cover copies are kept there
         val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
         val future = MediaController.Builder(app, token).buildAsync()
         future.addListener({

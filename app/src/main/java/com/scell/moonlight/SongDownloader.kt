@@ -708,6 +708,22 @@ class SongDownloader private constructor(
             .take(60)
             .ifEmpty { "Playlist" }
 
+    /** The length (ms) of a staged song, or -1. Off the main thread. */
+    fun stagedLengthMs(path: String): Long = if (isStagedPath(path)) Mp3Trim.durationMs(File(path)) else -1L
+
+    /** Cuts a staged (not yet placed) song to [startMs]..[endMs]. Null when it worked, else the message to show. Off the main thread. */
+    fun trimStaged(path: String, startMs: Long, endMs: Long): String? {
+        if (!isStagedPath(path)) return "That song is no longer waiting here."
+        return try {
+            val f = File(path)
+            val total = Mp3Trim.durationMs(f)
+            if (total <= 0) return "The song could not be read."
+            Mp3Trim.validate(startMs, endMs, total)?.let { return it }
+            Mp3Trim.trimInPlace(f, startMs, Math.min(endMs, total))
+            null
+        } catch (e: Exception) { e.message ?: "The song could not be cut." }
+    }
+
     fun setCrop(path: String, x: Float, y: Float, size: Float): Boolean {
         if (!isStagedPath(path)) return false
         if (size < 0f) { crops.remove(path); return true }                // back to the whole thumbnail
@@ -933,7 +949,10 @@ class SongDownloader private constructor(
             tmpDir.mkdirs()
 
             refreshYtDlpIfDue()          // nightly yt-dlp, see above
-            val error = downloadWithRetries(jobId, url, runDir, tmpDir) { jobId in cancelled }
+            // Does the video have chapters (YouTube's own, time stamps in the description, or ones stored in the video)?
+            // Then it becomes a playlist with one song per chapter; otherwise it is one ordinary song, as always.
+            val chapterInfo = if (jobId in longJobs) null else probeChapters(jobId, url, tmpDir)
+            val error = downloadWithRetries(jobId, url, runDir, tmpDir, chapters = chapterInfo != null) { jobId in cancelled }
 
             if (jobId in cancelled) {
                 runDir.deleteRecursively()
@@ -943,6 +962,7 @@ class SongDownloader private constructor(
                 runDir.deleteRecursively()
                 return report(jobId, "failed", explainFailure(error))
             }
+            if (chapterInfo != null) return finishChapterStage(jobId, url, chapterInfo, runDir)
             val song = runDir.listFiles { f -> f.isFile && f.extension.equals("mp3", ignoreCase = true) }
                 ?.maxByOrNull { it.lastModified() }
             if (song == null) {
@@ -956,6 +976,209 @@ class SongDownloader private constructor(
             report(jobId, "failed", SongNames.failureReason(e.message).ifEmpty { "The download failed." })
         } finally {
             tmpDir.deleteRecursively()
+        }
+    }
+
+    // ---- chapters -------------------------------------------------------------------------------
+
+    /**
+     * Looks for the chapters of the video at [url] without downloading it. Null when there are none (or the lookup failed:
+     * the song is then downloaded as usual, and a real problem shows up there). YouTube Music links are not asked: a song
+     * from there never has chapters.
+     */
+    private fun probeChapters(jobId: String, url: String, tmpDir: File): Chapters.Info? {
+        if (url.contains("music.youtube.com", ignoreCase = true)) return null
+        for (withAccount in listOf(false, true)) {
+            val request = YoutubeDLRequest(url)
+                .addOption("--no-playlist")
+                .addOption("--dump-single-json")
+                .addOption("--skip-download")
+                .addOption("--no-warnings")
+            if (withAccount) {
+                val cookies = cookiesCopy(tmpDir) ?: return null
+                request.addOption("--cookies", cookies.absolutePath)
+            }
+            val out = StringBuilder()
+            try {
+                YoutubeDL.getInstance().execute(request, jobId) { _, _, line -> out.appendLine(line) }
+                return Chapters.parse(out.toString())
+            } catch (e: YoutubeDL.CanceledException) {
+                return null
+            } catch (e: Exception) {
+                if (jobId in cancelled || !needsAccount(e.message ?: e.cause?.message)) return null
+            }
+        }
+        return null
+    }
+
+    private val chapterFileName = Regex("chapter_\\d{3}\\.mp3")
+
+    /**
+     * The chapters are downloaded and cut into files in [runDir]. Checks that every chapter has its file (one missing and the
+     * whole thing is thrown away: no half playlist), keeps the video's cover, writes chapters.json for the placing step and
+     * tells the wizard: "chapters" + a JSON text, or "failed".
+     */
+    private fun finishChapterStage(jobId: String, url: String, info: Chapters.Info, runDir: File) {
+        try {
+            val files = runDir.listFiles { f -> f.isFile && chapterFileName.matches(f.name) }?.sortedBy { it.name } ?: emptyList()
+            if (files.size != info.chapters.size || files.any { it.length() <= 0L }) {
+                runDir.deleteRecursively()
+                return report(jobId, "failed",
+                    "Chapter extraction failed: ${files.size} of ${info.chapters.size} chapters could be made. Nothing was added to your library.")
+            }
+            val full = runDir.listFiles { f -> f.isFile && f.extension.equals("mp3", true) && !chapterFileName.matches(f.name) }
+                ?.maxByOrNull { it.lastModified() }
+            // One cover for every chapter song: the video's thumbnail, as embedded in the full file. The full file is not kept.
+            val cover = full?.let { try { Id3Tag.readCover(it) } catch (e: Exception) { null } }
+            if (cover != null) File(runDir, "cover.jpg").writeBytes(cover)
+            // Every song must hold exactly its chapter. A cut that is off by more than a moment (the splitter can be inexact) is
+            // made again from the full file, frame by frame, before the full file goes.
+            val fullMs = full?.let { Mp3Trim.durationMs(it) } ?: -1L
+            if (full != null && fullMs > 0) files.forEachIndexed { i, f ->
+                val c = info.chapters[i]
+                val end = Math.min(c.endMs, fullMs)
+                val want = end - c.startMs
+                if (want < 1000) return@forEachIndexed
+                val got = Mp3Trim.durationMs(f)
+                if (got > 0 && Math.abs(got - want) <= 1500) return@forEachIndexed
+                val fixed = File(runDir, f.name + ".fix")
+                try {
+                    Mp3Trim.trim(full, fixed, c.startMs, end)
+                    if (fixed.length() > 0 && f.delete() && !fixed.renameTo(f)) throw java.io.IOException("could not replace the cut")
+                } catch (e: Exception) { fixed.delete() }
+            }
+            full?.delete()
+
+            val lib = getLibrary()
+            val base = SongNames.cleanFolder(info.videoTitle).ifEmpty { "Chapters" }.take(55)
+            val existing = lib.findChapterPlaylist(url)
+            if (existing != null && existing.optJSONObject("chapters")?.optString("sig") == info.signature) {
+                runDir.deleteRecursively()
+                return report(jobId, "failed", "Already downloaded: the playlist \u201c${existing.optString("name")}\u201d already has these chapters.")
+            }
+            val items = org.json.JSONArray()
+            files.forEachIndexed { i, f ->
+                val c = info.chapters[i]
+                items.put(org.json.JSONObject().put("file", f.name).put("title", c.title).put("startMs", c.startMs).put("endMs", c.endMs))
+            }
+            File(runDir, "chapters.json").writeText(
+                org.json.JSONObject().put("url", url).put("sig", info.signature).put("title", base).put("items", items).toString()
+            )
+            val plan = org.json.JSONObject()
+                .put("dir", runDir.absolutePath).put("title", info.videoTitle).put("playlist", base).put("count", files.size)
+                .put("conflict", if (existing != null) "changed" else "none")
+                .put("existing", existing?.optString("name") ?: "")
+            report(jobId, "chapters", plan.toString())
+        } catch (e: Exception) {
+            runDir.deleteRecursively()
+            report(jobId, "failed", "Chapter extraction failed (${e.message ?: "unknown error"}). Nothing was added to your library.")
+        }
+    }
+
+    /** True for the folder of a staged chapter download (a "s_xxxx" folder inside the staging folder that holds chapters.json). */
+    private fun isStagedChapterDir(dir: File): Boolean = try {
+        val root = File(STAGING_DIR).canonicalFile
+        val d = dir.canonicalFile
+        d.isDirectory && d.parentFile?.path == root.path && File(d, "chapters.json").isFile
+    } catch (e: Exception) { false }
+
+    /**
+     * Accepts the placing of staged chapters: [mode] "create" makes a new playlist (a number is added to the name when it is
+     * taken), "update" replaces the songs of the chapter playlist that was made from the same video earlier.
+     */
+    fun placeChapters(jobId: String, dir: String, mode: String): Boolean {
+        if (!begin(jobId, isDownload = false)) return false
+        pool.execute { runPlaceChapters(jobId, File(dir), mode) }
+        return true
+    }
+
+    private fun runPlaceChapters(jobId: String, dir: File, mode: String) {
+        if (!isStagedChapterDir(dir)) return report(jobId, "failed", "Those chapters are no longer there. Download the video again.")
+        val moved = ArrayList<File>()                      // new songs already in Songs (undone on a failure)
+        val aside = ArrayList<Pair<File, File>>()          // old songs set aside while updating: (original place, where they wait)
+        var createdPlaylist: String? = null
+        try {
+            val plan = org.json.JSONObject(File(dir, "chapters.json").readText())
+            val url = plan.getString("url"); val sig = plan.getString("sig"); val base = plan.getString("title")
+            val items = plan.getJSONArray("items")
+            val lib = getLibrary()
+            if (!lib.ensureSongsDir()) return report(jobId, "failed", "Can't create ${lib.songsDir.path}. Allow \"All files access\" for this app.")
+            val cover = File(dir, "cover.jpg").takeIf { it.isFile }?.readBytes()
+
+            // The playlist: the old one (update) or a new one.
+            val old = if (mode == "update") lib.findChapterPlaylist(url) else null
+            val playlist: String
+            val oldRefs = ArrayList<String>()
+            if (old != null) {
+                playlist = old.optString("name")
+                val offsets = old.optJSONObject("chapters")?.optJSONObject("offsets")
+                val songs = old.optJSONArray("songs")
+                if (songs != null) for (i in 0 until songs.length()) {
+                    val ref = songs.optJSONObject(i)?.optString("ref") ?: continue
+                    if (offsets != null && offsets.has(ref)) oldRefs.add(ref)
+                }
+            } else {
+                var name = base; var n = 2
+                while (lib.findByName(name) != null) name = base.take(50) + " (" + n++ + ")"
+                playlist = name
+                if (!lib.create(playlist, "")) return report(jobId, "failed", "Could not make the playlist \u201c$playlist\u201d.")
+                createdPlaylist = playlist
+            }
+            // Old chapter songs wait inside the staging folder, so their names are free for the new ones.
+            for ((i, ref) in oldRefs.withIndex()) {
+                val f = lib.fileFor(ref) ?: continue
+                if (!f.isFile) continue
+                val wait = File(dir, "old_$i.mp3")
+                if (f.renameTo(wait)) aside.add(f to wait)
+                else throw java.io.IOException("An old chapter song could not be set aside.")
+            }
+
+            val titles = (0 until items.length()).map { items.getJSONObject(it).getString("title") }
+            val names = Chapters.songNames(titles, { SongNames.cleanSongName(it) }) { File(lib.songsDir, "$it.mp3").exists() }
+            val offsets = LinkedHashMap<String, LongArray>()
+            val newRefs = ArrayList<String>()
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                val stem = names[i]
+                val src = File(dir, item.getString("file"))
+                // Tags first, into a copy: the chapter's name, the shared cover and the video's link.
+                val temp = File(dir, ".retag_$i.part")
+                var source = src
+                try {
+                    Id3Tag.copyWith(src, temp, stem, cover, Chapters.sourceFor(url, i + 1))
+                    source = temp
+                } catch (e: Exception) { temp.delete() }
+                val target = File(lib.songsDir, "$stem.mp3")
+                val ok = source.renameTo(target) || try { source.copyTo(target, overwrite = false); true } catch (e: Exception) { target.delete(); false }
+                temp.takeIf { it.exists() }?.delete()
+                if (!ok) throw java.io.IOException("A chapter song could not be moved into Songs.")
+                moved.add(target)
+                val ref = lib.refFor(target) ?: throw java.io.IOException("A chapter song has no place in the library.")
+                if (!lib.addSong(playlist, ref, stem, target.length())) throw java.io.IOException("A chapter song could not be added to the playlist.")
+                newRefs.add(ref)
+                offsets[ref] = longArrayOf(item.getLong("startMs"), item.getLong("endMs"))
+            }
+            // Updating: old chapter songs leave every playlist; the new ones come first, anything the user added stays after them.
+            if (old != null) {
+                val extras = (lib.findByName(playlist)?.optJSONArray("songs")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("ref") } } ?: emptyList())
+                    .filter { it !in newRefs && it !in oldRefs }
+                oldRefs.forEach { lib.removeSongEverywhere(it) }
+                // A new song with the name of an old one has the same ref: put it back where the clean-up took it out.
+                newRefs.forEachIndexed { i, r -> lib.addSong(playlist, r, names[i], File(lib.songsDir, names[i] + ".mp3").length()) }
+                lib.reorder(playlist, newRefs + extras)
+            }
+            if (!lib.setChapters(playlist, url, sig, offsets, sharedCover = true)) throw java.io.IOException("The playlist could not be saved.")
+            com.scell.moonlight.player.SharedCovers.invalidate()
+            if (cover != null) com.scell.moonlight.player.PlaylistCoverStore.save(playlist, cover)      // the one cover, shared by the songs
+            aside.forEach { it.second.delete() }
+            dir.deleteRecursively()
+            report(jobId, "done", moved.first().absolutePath)
+        } catch (e: Exception) {
+            // Undo everything: no half playlist, no stray files.
+            moved.forEach { try { it.delete() } catch (x: Exception) { /* nothing to undo */ } }
+            aside.forEach { (original, wait) -> try { if (wait.exists()) wait.renameTo(original) } catch (x: Exception) { /* stays staged */ } }
+            createdPlaylist?.let { try { getLibrary().deleteByName(it) } catch (x: Exception) { /* nothing to undo */ } }
+            report(jobId, "failed", "Could not add the chapters (${e.message ?: "unknown error"}). Nothing was changed.")
         }
     }
 
@@ -1007,24 +1230,25 @@ class SongDownloader private constructor(
         url: String,
         runDir: File,
         tmpDir: File,
+        chapters: Boolean = false,
         isStopped: () -> Boolean,
     ): String? {
-        var error = download(jobId, url, runDir, tmpDir)
+        var error = download(jobId, url, runDir, tmpDir, chapters = chapters)
         if (error != null && !isStopped() && updateTried.compareAndSet(false, true)) {
             if (updateYtDlp() == YoutubeDL.UpdateStatus.DONE) {
                 runDir.listFiles()?.forEach { it.deleteRecursively() }
-                error = download(jobId, url, runDir, tmpDir)
+                error = download(jobId, url, runDir, tmpDir, chapters = chapters)
             }
         }
         if (error != null && !isStopped() && isBotCheck(error)) {
             runDir.listFiles()?.forEach { it.deleteRecursively() }
-            if (download(jobId, url, runDir, tmpDir, fallbackClients = true) == null) error = null
+            if (download(jobId, url, runDir, tmpDir, fallbackClients = true, chapters = chapters) == null) error = null
         }
         // Last resort: the signed-in account (needed for age-restricted, members-only or private videos, or a bot check).
         if (error != null && !isStopped() && needsAccount(error) && cookiesCopy(tmpDir) != null) {
             for (clients in listOf(false, true)) {
                 runDir.listFiles()?.forEach { it.deleteRecursively() }
-                if (download(jobId, url, runDir, tmpDir, fallbackClients = clients, useCookies = true) == null) { error = null; break }
+                if (download(jobId, url, runDir, tmpDir, fallbackClients = clients, useCookies = true, chapters = chapters) == null) { error = null; break }
                 if (isStopped()) break
             }
         }
@@ -1032,7 +1256,7 @@ class SongDownloader private constructor(
     }
 
     /** Runs yt-dlp once. Returns null on success, else the message to show. */
-    private fun download(jobId: String, url: String, runDir: File, tmpDir: File, fallbackClients: Boolean = false, useCookies: Boolean = false): String? {
+    private fun download(jobId: String, url: String, runDir: File, tmpDir: File, fallbackClients: Boolean = false, useCookies: Boolean = false, chapters: Boolean = false): String? {
         // Same settings as the old script: best audio, converted to mp3 (quality 0), metadata and
         // cover art embedded, one video only.
         val request = YoutubeDLRequest(url)
@@ -1047,11 +1271,14 @@ class SongDownloader private constructor(
             .addOption("--trim-filenames", "180")
             // Reject any source audio track over 60 MB before downloading it.
             // This protects against very long videos (concerts, mixes) in a playlist.
-            .addOption("--max-filesize", if (jobId in longJobs) PODCAST_MAX_FILESIZE else "60m")
+            .addOption("--max-filesize", if (jobId in longJobs || chapters) PODCAST_MAX_FILESIZE else "60m")
             .addOption("-P", "home:" + runDir.absolutePath)
             .addOption("-P", "temp:" + tmpDir.absolutePath)
             .addOption("-o", "%(title)s.%(ext)s")
             .addOption("--no-warnings")
+        // A video with chapters: yt-dlp also cuts the finished mp3 into one file per chapter (chapter_001.mp3, ...), with the
+        // same audio quality as any other song. A story is long, so it gets the bigger size limit above.
+        if (chapters) request.addOption("--split-chapters").addOption("-o", "chapter:chapter_%(section_number)03d.%(ext)s")
         // The account's cookies are a fallback, only used on a retry (see [needsAccount]): most songs need no sign-in.
         if (useCookies) cookiesCopy(tmpDir)?.let { request.addOption("--cookies", it.absolutePath) }
         if (fallbackClients) request.addOption("--extractor-args", FALLBACK_CLIENTS)
@@ -1325,6 +1552,7 @@ class SongDownloader private constructor(
         if (status == "failed" && message == "Stopped") return
         val title = when (status) {
             "done"   -> "Song downloaded"
+            "chapters" -> "Chapters downloaded"
             "failed" -> "Download failed"
             else     -> return
         }

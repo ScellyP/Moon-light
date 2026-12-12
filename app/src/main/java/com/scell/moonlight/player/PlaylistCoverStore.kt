@@ -24,13 +24,16 @@ object PlaylistCoverStore {
     fun coverId(name: String): String = "$PREFIX$version:$name"
 
     fun bytesFor(coverId: String): ByteArray? =
-        covers.get(coverId.removePrefix(PREFIX).substringAfter(':'))
+        covers.get(coverId.removePrefix(PREFIX).substringAfter(':'))?.let { ThumbnailFit.fitBytes(it) }
 
-    fun save(name: String, jpeg: ByteArray): Boolean = covers.save(name, jpeg).also { if (it) version++ }
+    /** The chosen cover of the playlist [name] as it is shown (made to fit its square), or null when it has none. */
+    fun bytesOf(name: String): ByteArray? = covers.get(name)?.let { ThumbnailFit.fitBytes(it) }
+
+    fun save(name: String, jpeg: ByteArray): Boolean = covers.save(name, jpeg).also { if (it) { version++; SharedCovers.changed() } }
     /** A renamed playlist keeps its chosen cover. */
     fun rename(old: String, new: String) {
         val bytes = try { covers.get(old) } catch (e: Exception) { null } ?: return
-        if (covers.save(new, bytes)) { covers.clear(old); version++ }
+        if (covers.save(new, bytes)) { covers.clear(old); version++; SharedCovers.changed() }
     }
-    fun clear(name: String): Boolean = covers.clear(name).also { if (it) version++ }
+    fun clear(name: String): Boolean = covers.clear(name).also { if (it) { version++; SharedCovers.changed() } }
 }
