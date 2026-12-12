@@ -29,6 +29,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.scell.moonlight.ui.components.Starfield
 import com.scell.moonlight.ui.navigation.BottomChrome
@@ -194,7 +195,10 @@ class ComposeActivity : ComponentActivity() {
                     }
                 }
 
-                CompositionLocalProvider(LocalBottomChromeHeight provides chromeHeight) {
+                // On the full pages the dock is not drawn, so no height is reserved for it (its last size would leave a gap).
+                val navEntry by navController.currentBackStackEntryAsState()
+                val noChrome = com.scell.moonlight.ui.navigation.hidesBottomChrome(navEntry?.destination?.route)
+                CompositionLocalProvider(LocalBottomChromeHeight provides (if (noChrome) 0.dp else chromeHeight)) {
                     Scaffold(containerColor = tint.bg) { _ ->
                         // The bottom bar floats over the content, so content ignores Scaffold padding and
                         // lists use LocalBottomChromeHeight as their bottom padding.
