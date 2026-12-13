@@ -2,6 +2,7 @@
 // The version is added automatically.
 
 ## Highlights
+- **LAN Sync with Windows PC** — pair over local Wi-Fi (mDNS + pinned TLS 1.3 + 6-digit PIN), preview diffs before syncing, and safely sync songs, playlists, covers, likes, recents, edits, and podcasts with pre-sync snapshots and `.sync-trash` protection
 - Cleaner releases, optional full-audio for chapter videos, fit all covers, undo trim, security scanning
 - Cleaner releases, optional full-audio for chapter videos, fit all covers, undo trim, security scanning
 - Security: code scanning, dependency updates and a security policy

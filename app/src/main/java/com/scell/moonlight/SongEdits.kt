@@ -47,6 +47,30 @@ class SongEdits(private val file: File) {
     @Synchronized
     fun get(f: File): JSONObject? = load().optJSONObject(keyFor(f))
 
+    @Synchronized
+    fun allEntries(): JSONObject = JSONObject(load().toString())
+
+    @Synchronized
+    fun replaceAll(edits: JSONObject): Boolean {
+        val previous = cache
+        val cleanMap = JSONObject()
+        val keys = edits.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (key.isBlank() || key.length > 300) continue
+            val src = edits.optJSONObject(key) ?: continue
+            val entry = JSONObject()
+            clean(src.optString("title")).let { if (it.isNotEmpty()) entry.put("title", it) }
+            clean(src.optString("artist")).let { if (it.isNotEmpty()) entry.put("artist", it) }
+            clean(src.optString("album")).let { if (it.isNotEmpty()) entry.put("album", it) }
+            if (entry.length() > 0) cleanMap.put(key, entry)
+        }
+        cache = cleanMap
+        if (write(cleanMap)) return true
+        cache = previous
+        return false
+    }
+
     private fun clean(s: String?): String = (s ?: "").replace(Regex("[\\u0000-\\u001f]"), " ").trim().take(MAX_LEN)
 
     /**

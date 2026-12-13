@@ -55,6 +55,72 @@ object SongMemory {
 
     fun isLiked(id: String) = id in _liked.value
 
+    fun likedAtMs(id: String): Long = likedAt[id] ?: 0L
+
+    fun detailsSnapshot(id: String): Array<String>? = details[id]?.let {
+        arrayOf(it.t.toString(), it.title, it.artist, it.album, it.playlist, it.length)
+    }
+
+    /** Clears memory cache and reloads favorites.txt and recents.txt from disk. */
+    fun reload() {
+        loaded = false
+        likedAt.clear()
+        playedAt.clear()
+        details.clear()
+        load()
+    }
+
+    /** Atomically replaces liked & recent lists from LAN sync and flushes to disk. */
+    fun replaceFromSync(
+        likes: List<Pair<String, Array<String>>>,
+        recents: List<Pair<String, Array<String>>>,
+    ) {
+        val favRows = likes.distinctBy { it.first }.map { (path, cols) ->
+            val t = cols.getOrNull(0)?.toLongOrNull() ?: 0L
+            path to Row(
+                t = t,
+                title = cols.getOrNull(1).orEmpty(),
+                artist = cols.getOrNull(2).orEmpty(),
+                album = cols.getOrNull(3).orEmpty(),
+                playlist = cols.getOrNull(4).orEmpty(),
+                length = cols.getOrNull(5).orEmpty(),
+            )
+        }
+        val recRows = recents.distinctBy { it.first }.take(MAX_RECENT).map { (path, cols) ->
+            val t = cols.getOrNull(0)?.toLongOrNull() ?: 0L
+            path to Row(
+                t = t,
+                title = cols.getOrNull(1).orEmpty(),
+                artist = cols.getOrNull(2).orEmpty(),
+                album = cols.getOrNull(3).orEmpty(),
+                playlist = cols.getOrNull(4).orEmpty(),
+                length = cols.getOrNull(5).orEmpty(),
+            )
+        }
+        write(
+            "favorites.txt",
+            "# Moonlight favourites: the songs you liked. One song per line, separated by tabs:\n" +
+                "# date liked <TAB> title <TAB> artist <TAB> album <TAB> playlist <TAB> length <TAB> file path\n",
+            favRows,
+        )
+        write(
+            "recents.txt",
+            "# Moonlight recently played songs, newest first (up to 100). One song per line, separated by tabs:\n" +
+                "# date last played <TAB> title <TAB> artist <TAB> album <TAB> playlist <TAB> length <TAB> file path\n",
+            recRows,
+        )
+        handler.post {
+            likedAt.clear()
+            playedAt.clear()
+            details.clear()
+            favRows.forEach { (p, r) -> details[p] = r; if (r.t > 0) likedAt[p] = r.t }
+            recRows.forEach { (p, r) -> details[p] = r; if (r.t > 0) playedAt[p] = r.t }
+            loaded = true
+            _liked.value = favRows.map { it.first }
+            _recent.value = recRows.map { it.first }
+        }
+    }
+
     fun toggleLike(track: Track) {
         if (YtStream.isOnline(track.id)) return
         load()

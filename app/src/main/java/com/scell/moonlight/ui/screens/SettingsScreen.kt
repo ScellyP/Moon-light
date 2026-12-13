@@ -118,6 +118,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
                     MenuRow(MoonIcons.Download, "Import from Spotify", "Bring a public playlist or album here", onOpenSpotify)
                     MenuRow(MoonIcons.PlaylistAdd, "Open a playlist file", ".moonlight file or copied text") { chooseFile = true }
                     MenuRow(MoonIcons.PlaylistAdd, "Library", "Playlist covers • Duplicates • Backup") { page = "Library" }
+                    MenuRow(MoonIcons.Refresh, "LAN Sync", "Pair with Windows PC • Sync over Wi-Fi") { page = "LAN Sync" }
                     MenuRow(MoonIcons.Refresh, "About and updates", "Version • App updates") { page = "About and updates" }
                 }
                 "Content and display" -> {
@@ -248,6 +249,9 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
                 FitCoversSection()
                 DuplicateSection()
                 BackupSection()
+                }
+                "LAN Sync" -> {
+                LanSyncSection()
                 }
                 "About and updates" -> {
                 SectionTitle("App updates")

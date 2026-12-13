@@ -412,6 +412,24 @@ class SongLibrary(
      * a playlist that follows a folder would just be made again from the folder.
      */
     @Synchronized
+    fun softDeleteById(id: String): Boolean {
+        if (!validId(id)) return false
+        return try {
+            val trash = File(playlistsDir, ".deleted")
+            trash.mkdirs()
+            val stamp = System.currentTimeMillis()
+            var ok = true
+            for (suffix in listOf(".json", ".json.bak")) {
+                val f = File(playlistsDir, id + suffix)
+                if (f.exists() && !f.renameTo(File(trash, "$id-$stamp$suffix"))) ok = false
+            }
+            ok && !fileOf(id).exists()
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    @Synchronized
     fun deleteByName(name: String): Boolean {
         val m = findByName(name) ?: return false
         if (m.optString("source") != "user") return false

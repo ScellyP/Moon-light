@@ -215,6 +215,126 @@ class PodcastManager private constructor(private val app: Context) {
         JSONObject().put("channels", channels).toString()
     }
 
+    /** Portable channel snapshot for LAN sync (no local file paths). */
+    fun exportForSync(): JSONArray = synchronized(lock) {
+        val root = load()
+        val list = channelsOf(root)
+        val out = JSONArray()
+        for (i in 0 until list.length()) {
+            val c = list.optJSONObject(i) ?: continue
+            val progress = JSONArray()
+            val eps = c.optJSONArray("eps") ?: JSONArray()
+            for (k in 0 until eps.length()) {
+                val e = eps.optJSONObject(k) ?: continue
+                val pos = e.optInt("pos", 0)
+                val fin = e.optBoolean("f", false)
+                if (pos > 0 || fin) {
+                    progress.put(
+                        JSONObject()
+                            .put("videoId", e.optString("v"))
+                            .put("positionSec", pos)
+                            .put("finished", fin)
+                            .put("updatedAtMs", c.optLong("checked", 0L)),
+                    )
+                }
+            }
+            out.put(
+                JSONObject()
+                    .put("id", c.optString("id"))
+                    .put("name", c.optString("name"))
+                    .put("auto", c.optBoolean("auto", false))
+                    .put("wifiOnly", c.optBoolean("wifi", true))
+                    .put("keep", c.optInt("keep", 0))
+                    .put("speed", c.optDouble("speed", 1.0))
+                    .put("seen", c.optJSONArray("seen") ?: JSONArray())
+                    .put("listened", c.optJSONArray("listened") ?: JSONArray())
+                    .put("progress", progress),
+            )
+        }
+        out
+    }
+
+    /** Merges synced channel metadata, seen/listened stacks, and episode progress without touching local paths. */
+    fun mergeFromSync(incoming: JSONArray) {
+        var addedAny = false
+        synchronized(lock) {
+            val root = load()
+            val list = channelsOf(root)
+            for (i in 0 until incoming.length()) {
+                val inc = incoming.optJSONObject(i) ?: continue
+                val id = inc.optString("id")
+                if (id.isBlank()) continue
+                val existing = findChannel(root, id)
+                val incSeen = inc.optJSONArray("seen") ?: JSONArray()
+                val incListened = inc.optJSONArray("listened") ?: JSONArray()
+                val incProgress = inc.optJSONArray("progress") ?: JSONArray()
+                if (existing == null) {
+                    val eps = JSONArray()
+                    for (k in 0 until incProgress.length()) {
+                        val p = incProgress.optJSONObject(k) ?: continue
+                        val vid = p.optString("videoId")
+                        if (vid.isBlank()) continue
+                        eps.put(
+                            JSONObject()
+                                .put("v", vid)
+                                .put("t", vid)
+                                .put("p", 0L)
+                                .put("s", "idle")
+                                .put("pos", p.optInt("positionSec", 0))
+                                .put("f", p.optBoolean("finished", false)),
+                        )
+                    }
+                    val ch = JSONObject()
+                        .put("id", id)
+                        .put("name", inc.optString("name", id))
+                        .put("icon", "")
+                        .put("notify", false)
+                        .put("auto", inc.optBoolean("auto", false))
+                        .put("wifi", inc.optBoolean("wifiOnly", true))
+                        .put("keep", inc.optInt("keep", 0).coerceIn(0, 50))
+                        .put("speed", inc.optDouble("speed", 1.0).coerceIn(0.5, 3.0))
+                        .put("added", System.currentTimeMillis())
+                        .put("checked", 0L)
+                        .put("seen", incSeen)
+                        .put("listened", incListened)
+                        .put("eps", eps)
+                    list.put(ch)
+                    addedAny = true
+                } else {
+                    val seenSet = LinkedHashSet<String>()
+                    (existing.optJSONArray("seen") ?: JSONArray()).let { a ->
+                        for (k in 0 until a.length()) a.optString(k).takeIf { it.isNotBlank() }?.let(seenSet::add)
+                    }
+                    for (k in 0 until incSeen.length()) incSeen.optString(k).takeIf { it.isNotBlank() }?.let(seenSet::add)
+                    trimSeen(existing, seenSet)
+
+                    val lisList = ArrayList<String>()
+                    (existing.optJSONArray("listened") ?: JSONArray()).let { a ->
+                        for (k in 0 until a.length()) a.optString(k).takeIf { it.isNotBlank() && it !in lisList }?.let(lisList::add)
+                    }
+                    for (k in 0 until incListened.length()) incListened.optString(k).takeIf { it.isNotBlank() && it !in lisList }?.let(lisList::add)
+                    val lisArr = JSONArray()
+                    lisList.takeLast(60).forEach { lisArr.put(it) }
+                    existing.put("listened", lisArr)
+
+                    val lisSet = lisList.toSet()
+                    for (k in 0 until incProgress.length()) {
+                        val p = incProgress.optJSONObject(k) ?: continue
+                        val vid = p.optString("videoId")
+                        val ep = findEpisode(existing, vid) ?: continue
+                        val oldPos = ep.optInt("pos", 0)
+                        val newPos = p.optInt("positionSec", 0)
+                        if (newPos > oldPos) ep.put("pos", newPos)
+                        if (p.optBoolean("finished", false) || vid in lisSet) ep.put("f", true)
+                    }
+                }
+            }
+            save(root)
+        }
+        if (addedAny) ensureScheduled()
+        changed(false)
+    }
+
     // ---------------------------------------------------------------- the person's choices
 
     /** Adds a channel. Blocks on the network: call it from a background thread. Returns null on success, else a message. */
