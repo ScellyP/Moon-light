@@ -87,6 +87,8 @@ fun SongSheet(
     val looping = state.currentTrack?.id == track.id && state.repeat == Repeat.ONE
     var page by remember { mutableStateOf(Page.MENU) }
     val canTrim = !YtStream.isOnline(track.id) && track.id.endsWith(".mp3", ignoreCase = true)      // only an MP3 on the phone can be cut
+    var canUndo by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(track.id) { if (canTrim) canUndo = withContext(Dispatchers.IO) { SongOps.canUndoTrim(track) } }
     var similar by remember { mutableStateOf<List<com.scell.moonlight.YtMusicBrowse.Track>?>(null) }
     androidx.compose.runtime.LaunchedEffect(page) {
         if (page == Page.SIMILAR && similar == null) {
@@ -138,6 +140,12 @@ fun SongSheet(
                 Page.MENU -> {
                     SheetRow(MoonIcons.Pencil, "Edit song info") { page = Page.EDIT }
                     if (canTrim) SheetRow(MoonIcons.Pencil, "Trim song") { page = Page.TRIM }
+                    if (canUndo) SheetRow(MoonIcons.Refresh, "Undo last trim") {
+                        scope.launch {
+                            val problem = withContext(Dispatchers.IO) { SongOps.undoTrim(track) }
+                            if (problem == null) { say("Trim undone"); vm.refresh(); onDismiss() } else say(problem)
+                        }
+                    }
                     if (!YtStream.isOnline(track.id) && com.scell.moonlight.player.LoudnessStore.get(java.io.File(track.id)) == null) {
                         SheetRow(MoonIcons.Refresh, "Measure loudness") {
                             com.scell.moonlight.player.LoudnessWorker.measureSoon(track.id, force = true)
@@ -172,20 +180,24 @@ fun SongSheet(
                 }
                 Page.TRIM -> {
                     BackRow("Trim song") { page = Page.MENU }
-                    var length by remember { mutableStateOf(-2L) }          // -2: still reading the file
+                    var plan by remember { mutableStateOf<SongOps.TrimPlan?>(null) }
+                    var read by remember { mutableStateOf(false) }          // false while the file is being read
                     var busy by remember { mutableStateOf(false) }
-                    androidx.compose.runtime.LaunchedEffect(track.id) { length = withContext(Dispatchers.IO) { SongOps.lengthMs(track) } }
+                    androidx.compose.runtime.LaunchedEffect(track.id) { plan = withContext(Dispatchers.IO) { SongOps.trimPlan(track) }; read = true }
+                    val p = plan
                     when {
-                        length == -2L -> Text("Reading the song…", color = tint.muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
-                        length <= 0L -> Text("This song could not be read, so it cannot be trimmed.", color = tint.muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+                        !read -> Text("Reading the song…", color = tint.muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+                        p == null -> Text("This song could not be read, so it cannot be trimmed.", color = tint.muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
                         else -> TrimDialog(
-                            title = track.title, durationMs = length, busy = busy,
-                            note = "The change cannot be undone. The cover and tags stay.",
+                            title = track.title, durationMs = p.fullMs, busy = busy,
+                            startAtMs = p.startAt, endAtMs = p.endAt, wideTimeline = p.onVideo,
+                            note = if (p.onVideo) "This song is a chapter. Its video's whole audio was kept, so you can choose any part of the video."
+                                else "The change cannot be undone. The cover and tags stay.",
                             onCancel = { page = Page.MENU },
                             onApply = { s, e ->
                                 busy = true
                                 scope.launch {
-                                    val problem = withContext(Dispatchers.IO) { SongOps.trim(track, s, e) }
+                                    val problem = withContext(Dispatchers.IO) { SongOps.trim(track, s, e, onVideo = p.onVideo) }
                                     busy = false
                                     if (problem == null) { say("Trimmed “${track.title}”"); vm.refresh(); onDismiss() } else say(problem)
                                 }

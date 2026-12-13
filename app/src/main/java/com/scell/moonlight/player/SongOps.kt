@@ -73,9 +73,19 @@ object SongOps {
      * Null when it worked, else the message to show. A chapter song keeps its place in the video: the range it covers there is
      * moved with the cut.
      */
-    fun trim(track: Track, startMs: Long, endMs: Long): String? {
+    fun trim(track: Track, startMs: Long, endMs: Long, onVideo: Boolean = false): String? {
         val f = fileOf(track) ?: return "The song file could not be found."
         if (!f.name.endsWith(".mp3", ignoreCase = true)) return "Only MP3 songs can be cut."
+        // A copy of the song as it is now is kept for a week, so "Undo last trim" can bring it back.
+        val before = try { val l = library(); l.refFor(f)?.let { l.chapterRangeOf(it) } } catch (e: Exception) { null }
+        val kept = com.scell.moonlight.TrimUndo.standard.keep(f, before?.second ?: -1L, before?.third ?: -1L)
+        val problem = if (onVideo) try { trimFromVideo(f, startMs, endMs) } catch (e: Exception) { e.message ?: "The song could not be cut." }
+            else cutOwnRange(f, startMs, endMs)
+        if (problem != null && kept) com.scell.moonlight.TrimUndo.standard.discard(f)      // nothing changed: nothing to undo
+        return problem
+    }
+
+    private fun cutOwnRange(f: File, startMs: Long, endMs: Long): String? {
         return try {
             val total = com.scell.moonlight.Mp3Trim.durationMs(f)
             if (total <= 0) return "The song could not be read."
@@ -91,6 +101,85 @@ object SongOps {
         } catch (e: Exception) {
             e.message ?: "The song could not be cut."
         }
+    }
+
+    /**
+     * What the Trim dialog works on. [fullMs] is the length of the timeline shown, [startAt]..[endAt] what is kept now.
+     * Normally the song itself. A chapter song whose video's whole audio was kept (Settings > Downloads) is trimmed on the
+     * VIDEO's timeline instead ([onVideo]): its range can then grow back or move outside its own chapter.
+     */
+    class TrimPlan(val fullMs: Long, val startAt: Long, val endAt: Long, val onVideo: Boolean)
+
+    /** Null when the song cannot be trimmed. Off the main thread. */
+    fun trimPlan(track: Track): TrimPlan? {
+        val f = fileOf(track) ?: return null
+        if (!f.name.endsWith(".mp3", ignoreCase = true)) return null
+        try {
+            val lib = library()
+            val ref = lib.refFor(f)
+            val src = if (ref != null) lib.chapterSourceOf(ref) else null
+            val range = if (ref != null) lib.chapterRangeOf(ref) else null
+            val whole = src?.let { com.scell.moonlight.ChapterSources.file(it.first) }
+            if (whole != null && range != null) {
+                val full = com.scell.moonlight.Mp3Trim.durationMs(whole)
+                if (full > 0) return TrimPlan(full, range.second.coerceIn(0, full), Math.min(range.third, full), true)
+            }
+        } catch (e: Exception) { /* the song itself can still be trimmed */ }
+        val own = com.scell.moonlight.Mp3Trim.durationMs(f)
+        return if (own > 0) TrimPlan(own, 0, own, false) else null
+    }
+
+    /**
+     * Makes a chapter song from [startMs]..[endMs] of the kept whole audio: the cut is made first, tagged like the song
+     * (its name, the shared cover, its source link) and only then swapped in for the file. Null when it worked.
+     */
+    private fun trimFromVideo(f: File, startMs: Long, endMs: Long): String? {
+        val lib = library()
+        val ref = lib.refFor(f) ?: return "The song is not in the library."
+        val src = lib.chapterSourceOf(ref) ?: return "The whole audio of this video is not kept."
+        val whole = com.scell.moonlight.ChapterSources.file(src.first) ?: return "The whole audio of this video is gone. Download the video again."
+        val total = com.scell.moonlight.Mp3Trim.durationMs(whole)
+        if (total <= 0) return "The whole audio could not be read."
+        com.scell.moonlight.Mp3Trim.validate(startMs, endMs, total)?.let { return it }
+        val dir = f.absoluteFile.parentFile ?: return "The song has no folder."
+        val cut = File(dir, ".crop_" + System.nanoTime() + ".part")
+        val tagged = File(dir, ".crop_" + System.nanoTime() + ".part")
+        val aside = File(dir, ".crop_" + System.nanoTime() + ".bak")
+        try {
+            val kept = com.scell.moonlight.Mp3Trim.trim(whole, cut, startMs, Math.min(endMs, total))
+            val cover = try { com.scell.moonlight.Id3Tag.readCover(f) } catch (e: Exception) { null }
+            val link = try { com.scell.moonlight.Id3Tag.readSourceUrl(f) } catch (e: Exception) { null }
+            com.scell.moonlight.Id3Tag.copyWith(cut, tagged, f.nameWithoutExtension, cover, link)
+            val check = com.scell.moonlight.Mp3Trim.durationMs(tagged)
+            if (check <= 0 || Math.abs(check - kept) > 200) return "The cut song could not be checked."
+            if (!f.renameTo(aside)) return "The song could not be replaced."
+            if (!tagged.renameTo(f)) { aside.renameTo(f); return "The song could not be replaced." }
+            aside.delete()
+            lib.setChapterRange(ref, startMs, startMs + kept)
+            return null
+        } finally {
+            cut.delete(); tagged.delete()
+        }
+    }
+
+    /** True when the last trim of this song can still be undone (a kept copy, at most a week old). Off the main thread. */
+    fun canUndoTrim(track: Track): Boolean {
+        val f = fileOf(track) ?: return false
+        return com.scell.moonlight.TrimUndo.standard.info(f) != null
+    }
+
+    /** Puts the song back as it was before its last trim. Null when it worked, else the message to show. */
+    fun undoTrim(track: Track): String? {
+        val f = fileOf(track) ?: return "The song file could not be found."
+        return try {
+            val info = com.scell.moonlight.TrimUndo.standard.restore(f)
+            try {
+                val lib = library()
+                val ref = lib.refFor(f)
+                if (ref != null && info.rangeStartMs >= 0 && info.rangeEndMs > info.rangeStartMs) lib.setChapterRange(ref, info.rangeStartMs, info.rangeEndMs)
+            } catch (e: Exception) { /* the song itself is back; only the chapter note is missing */ }
+            null
+        } catch (e: Exception) { e.message ?: "The trim could not be undone." }
     }
 
     /** The length of the song file in ms (an MP3 is read frame by frame), or -1. Off the main thread. */

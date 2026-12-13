@@ -1047,7 +1047,10 @@ class SongDownloader private constructor(
                     if (fixed.length() > 0 && f.delete() && !fixed.renameTo(f)) throw java.io.IOException("could not replace the cut")
                 } catch (e: Exception) { fixed.delete() }
             }
-            full?.delete()
+            // With "keep the full audio" on, the whole audio waits next to the chapters and is filed away when they are placed.
+            if (full != null && com.scell.moonlight.player.AppSettings.keepChapterSource && fullMs > 0) {
+                if (!full.renameTo(File(runDir, "source.mp3"))) full.delete()
+            } else full?.delete()
 
             val lib = getLibrary()
             val base = SongNames.cleanFolder(info.videoTitle).ifEmpty { "Chapters" }.take(55)
@@ -1167,7 +1170,9 @@ class SongDownloader private constructor(
                 newRefs.forEachIndexed { i, r -> lib.addSong(playlist, r, names[i], File(lib.songsDir, names[i] + ".mp3").length()) }
                 lib.reorder(playlist, newRefs + extras)
             }
-            if (!lib.setChapters(playlist, url, sig, offsets, sharedCover = true)) throw java.io.IOException("The playlist could not be saved.")
+            val kept = ChapterSources.keep(File(dir, "source.mp3"), url)          // null when it was not kept
+            if (!lib.setChapters(playlist, url, sig, offsets, sharedCover = true, source = kept)) throw java.io.IOException("The playlist could not be saved.")
+            ChapterSources.prune(lib.chapterSources())
             com.scell.moonlight.player.SharedCovers.invalidate()
             if (cover != null) com.scell.moonlight.player.PlaylistCoverStore.save(playlist, cover)      // the one cover, shared by the songs
             aside.forEach { it.second.delete() }

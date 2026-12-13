@@ -58,7 +58,7 @@ object ArtworkLoader {
             val out = ByteArrayOutputStream()
             (fitted ?: bmp).compress(Bitmap.CompressFormat.JPEG, if (fitted != null) 90 else 88, out)
             val jpeg = out.toByteArray()
-            if (fitted != null) ThumbnailFit.remember(file, jpeg)
+            if (fitted != null) ThumbnailFit.remember(file, jpeg) else ThumbnailFit.rememberFits(file)
             jpeg
         } catch (e: Exception) {
             null

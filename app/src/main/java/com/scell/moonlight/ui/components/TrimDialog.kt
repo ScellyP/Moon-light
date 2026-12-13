@@ -47,13 +47,20 @@ fun TrimDialog(
     onApply: (startMs: Long, endMs: Long) -> Unit,
     onCancel: () -> Unit,
     note: String? = null,
+    /** The range the sliders start on (the whole song unless given). */
+    startAtMs: Long = 0L,
+    endAtMs: Long = durationMs,
+    /** Allow "Cut song" for the range it starts on: the timeline is wider than the song, so keeping the same range is not "nothing to cut". */
+    wideTimeline: Boolean = false,
 ) {
     val tint = LocalTint.current
     val total = durationMs.coerceAtLeast(1000L)
-    var start by remember(total) { mutableStateOf(0L) }
-    var end by remember(total) { mutableStateOf(total) }
-    var startText by remember(total) { mutableStateOf(clock(0L)) }
-    var endText by remember(total) { mutableStateOf(clock(total)) }
+    val s0 = startAtMs.coerceIn(0L, total)
+    val e0 = endAtMs.coerceIn(s0, total)
+    var start by remember(total) { mutableStateOf(s0) }
+    var end by remember(total) { mutableStateOf(e0) }
+    var startText by remember(total) { mutableStateOf(clock(s0)) }
+    var endText by remember(total) { mutableStateOf(clock(e0)) }
     var error by remember(total) { mutableStateOf("") }
 
     AlertDialog(
@@ -61,7 +68,11 @@ fun TrimDialog(
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Song length ${clock(total)}. The part outside the two ends is cut away for good.", color = tint.muted, fontSize = 13.sp)
+                Text(
+                    if (wideTimeline) "The whole video is ${clock(total)} long. The song becomes the part between the two ends."
+                    else "Song length ${clock(total)}. The part outside the two ends is cut away for good.",
+                    color = tint.muted, fontSize = 13.sp,
+                )
                 RangeSlider(
                     value = minOf(start, end).toFloat()..maxOf(start, end).toFloat(),
                     onValueChange = { r ->
@@ -77,7 +88,7 @@ fun TrimDialog(
                     TimeField("End", endText, busy, Modifier.weight(1f)) { endText = it; error = ""; Mp3Trim.parseTime(it)?.let { v -> if (v in 0..total) end = v } }
                 }
                 val keep = (end - start).coerceAtLeast(0L)
-                Text("Keeps ${clock(keep)} of ${clock(total)}", color = tint.text, fontSize = 14.sp)
+                Text(if (wideTimeline) "The song will be ${clock(keep)} long" else "Keeps ${clock(keep)} of ${clock(total)}", color = tint.text, fontSize = 14.sp)
                 if (note != null) Text(note, color = tint.muted, fontSize = 12.sp)
                 if (error.isNotEmpty()) Text(error, color = tint.accent, fontSize = 13.sp)
             }
@@ -88,7 +99,7 @@ fun TrimDialog(
                 val problem = Mp3Trim.validate(s, e, total)
                 when {
                     problem != null -> error = problem
-                    s == 0L && e != null && e >= total - 500 -> error = "Nothing to cut: the whole song is kept."
+                    !wideTimeline && s == 0L && e != null && e >= total - 500 -> error = "Nothing to cut: the whole song is kept."
                     else -> onApply(s!!, e!!)
                 }
             }) { Text(if (busy) "Cutting…" else "Cut song") }

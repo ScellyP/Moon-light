@@ -35,6 +35,9 @@ object AppSettings {
     /** Songs and podcasts pause when the phone's media volume is turned all the way down. */
     var pauseAtZeroVolume by mutableStateOf(true)
         private set
+    /** Chapter videos: keep the whole audio so a chapter song can be cut anywhere on the video's timeline (uses more storage). */
+    var keepChapterSource by mutableStateOf(false)
+        private set
     /** The light theme (the classic app's "Light mode"): fixed light colours, no cover tint. */
     var lightMode by mutableStateOf(false)
         private set
@@ -88,6 +91,7 @@ object AppSettings {
         coverTint = p.getBoolean("coverTint", true)
         btAutoStart = p.getBoolean("btAutoStart", true)
         pauseAtZeroVolume = p.getBoolean("pauseAtZeroVolume", true)
+        keepChapterSource = p.getBoolean("keepChapterSource", false)
         shareMode = p.getString("shareMode", "file") ?: "file"
         podcastShown = p.getInt("podcastShown", 3).coerceIn(1, 10)
         lightMode = p.getBoolean("lightMode", false)
@@ -116,6 +120,7 @@ object AppSettings {
     fun changePodcastShown(n: Int) { podcastShown = n.coerceIn(1, 10); prefs?.edit()?.putInt("podcastShown", podcastShown)?.apply() }
     fun changeShareMode(m: String) { shareMode = m; prefs?.edit()?.putString("shareMode", m)?.apply() }
     fun changePauseAtZeroVolume(on: Boolean) { pauseAtZeroVolume = on; prefs?.edit()?.putBoolean("pauseAtZeroVolume", on)?.apply() }
+    fun changeKeepChapterSource(on: Boolean) { keepChapterSource = on; prefs?.edit()?.putBoolean("keepChapterSource", on)?.apply() }
     fun changeBtAutoStart(on: Boolean) { btAutoStart = on; prefs?.edit()?.putBoolean("btAutoStart", on)?.apply() }
     fun changeCoverTint(on: Boolean) { coverTint = on; prefs?.edit()?.putBoolean("coverTint", on)?.apply() }
     fun changeCrossfade(seconds: Int) { crossfadeSeconds = seconds.coerceIn(0, 12); prefs?.edit()?.putInt("crossfadeSeconds", crossfadeSeconds)?.apply() }

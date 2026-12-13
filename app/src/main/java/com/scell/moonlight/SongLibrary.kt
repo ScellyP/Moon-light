@@ -257,6 +257,7 @@ class SongLibrary(
                 .put("url", ch.optString("url").take(500))
                 .put("sig", ch.optString("sig").take(64))
                 .put("sharedCover", ch.optBoolean("sharedCover", true))
+            ch.optString("source").takeIf { Regex("[0-9a-f]{40}\\.mp3").matches(it) }?.let { meta.put("source", it) }
             val off = ch.optJSONObject("offsets")
             val offsets = JSONObject()
             if (off != null) {
@@ -283,12 +284,30 @@ class SongLibrary(
      * own timeline the song starts and ends (milliseconds), and [sharedCover] says that the playlist's cover is every song's cover.
      */
     @Synchronized
-    fun setChapters(name: String, url: String, sig: String, offsets: Map<String, LongArray>, sharedCover: Boolean = true): Boolean {
+    fun setChapters(name: String, url: String, sig: String, offsets: Map<String, LongArray>, sharedCover: Boolean = true, source: String? = null): Boolean {
         val m = findByName(name) ?: return false
         val off = JSONObject()
         for ((ref, range) in offsets) off.put(ref, JSONArray().put(range[0]).put(range[1]))
-        m.put("chapters", JSONObject().put("url", url).put("sig", sig).put("sharedCover", sharedCover).put("offsets", off))
+        val meta = JSONObject().put("url", url).put("sig", sig).put("sharedCover", sharedCover).put("offsets", off)
+        if (source != null) meta.put("source", source)        // the kept whole audio (see ChapterSources)
+        m.put("chapters", meta)
         return save(m, overwrite = true)
+    }
+
+    /** The names of the kept whole-audio files that chapter playlists point to. */
+    @Synchronized
+    fun chapterSources(): Set<String> = readAll().mapNotNull { it.optJSONObject("chapters")?.optString("source")?.takeIf { s -> s.isNotEmpty() } }.toSet()
+
+    /** The kept whole audio of the chapter playlist that holds the song [ref]: (file name, playlist, url), or null. */
+    @Synchronized
+    fun chapterSourceOf(ref: String): Triple<String, String, String>? {
+        for (m in readAll()) {
+            if (m.optString("source") == "curated") continue
+            val ch = m.optJSONObject("chapters") ?: continue
+            val src = ch.optString("source")
+            if (src.isNotEmpty() && ch.optJSONObject("offsets")?.has(ref) == true) return Triple(src, m.optString("name"), ch.optString("url"))
+        }
+        return null
     }
 
     /** The "chapters" record of the playlist called [name], or null for an ordinary playlist. */

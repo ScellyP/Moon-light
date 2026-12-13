@@ -98,11 +98,25 @@ object ThumbnailFit {
     /** The fitted copy made earlier for this song file, if the file has not changed since. */
     fun cached(source: File): ByteArray? = try { cacheFile(source)?.takeIf { it.isFile && it.length() > 0 }?.readBytes() } catch (e: Exception) { null }
 
+    /** True when this song file's cover was already looked at (a fitted copy was made, or it needed none). */
+    fun checked(source: File): Boolean = try {
+        val f = cacheFile(source)
+        f != null && (f.isFile || File(f.parentFile, f.name.removeSuffix(".jpg") + ".ok").isFile)
+    } catch (e: Exception) { false }
+
+    /** Notes that the cover of [source] fits as it is, so it is not looked at again. */
+    fun rememberFits(source: File) {
+        try {
+            val f = cacheFile(source) ?: return
+            File(f.parentFile, f.name.removeSuffix(".jpg") + ".ok").writeBytes(ByteArray(0))
+        } catch (e: Exception) { /* it is only a shortcut */ }
+    }
+
     fun remember(source: File, jpeg: ByteArray) {
         try {
             val f = cacheFile(source) ?: return
             val prefix = Integer.toHexString(source.absolutePath.hashCode()) + "-"
-            f.parentFile?.listFiles { x -> x.name.startsWith(prefix) }?.forEach { it.delete() }        // older copies of this song
+            f.parentFile?.listFiles { x -> x.name.startsWith(prefix) }?.forEach { it.delete() }        // older copies and notes of this song
             f.writeBytes(jpeg)
         } catch (e: Exception) { /* it is only a shortcut */ }
     }

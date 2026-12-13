@@ -13,7 +13,7 @@ Plays the music already on your phone, keeps going in the background, streams an
 ![Build](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)
 ![AI-assisted](https://img.shields.io/badge/built%20with-AI%20assistance-8A2BE2)
 ![Status](https://img.shields.io/badge/status-learning%20project-orange)
-![Version](https://img.shields.io/badge/version-v2.00.12-blueviolet)
+![Version](https://img.shields.io/badge/version-v2.00.16-blueviolet)
 
 [Download](https://github.com/ScellyP/Moon-light/releases) · [Features](#-features) · [Install](#-installation) · [Build](#-building-from-source) · [AI disclosure](#-ai-disclosure)
 
@@ -217,7 +217,8 @@ Moon-light/
 │       ├── res/                                  Icons, splash screen, themes
 │       └── AndroidManifest.xml
 ├── docs/                                         COMPOSE_MIGRATION.md & README screenshots
-├── tests/                                        Legacy JS/JVM tests (from v1.x WebView era)
+├── tests/                                        release-check.js + Kotlin JVM tests (tests/jvm)
+├── tools/                                        release.ps1 / release.sh, release-notes.js
 ├── test-environment/                             Legacy WebView PC harness (v1.x only)
 ├── tools/update-moonlight.sh                     Termux updater
 ├── .github/workflows/
@@ -244,12 +245,15 @@ cd Moon-light
 
 ## ✅ Testing
 
-The Compose UI and playback/download flows are verified through CI builds and manual testing on an Android device. (The older scripts in `tests/` and `test-environment/` were written for the v1.x WebView UI and do not cover the Compose UI.)
+The Compose UI and playback/download flows are verified through CI builds and manual testing on an Android device. Two automatic checks exist:
+
+- `node tests/release-check.js` — the version, README badge and What's New agree and no merge markers are left (CI runs it before every build).
+- `node tests/kotlin-jvm.test.js` — the pure-Kotlin parts (tags, parsers, song cutting, chapters, cover maths) on a plain JVM. Needs `kotlinc` and Java; set `JSON_JAR` to an `org.json` jar to include the chapter checks. Skipped when `kotlinc` is missing.
 
 ## 🚀 Release process
 
 - A push to `master` / `main` **only builds if a commit message contains both `Release` and a version like `v2.00.00`**. Docs-only commits skip the build. A manual `workflow_dispatch` run always builds.
-- The version lives in one place, `appVersion` in `app/build.gradle` (`vMAJOR.MID.MINOR`), and is bumped by hand alongside `app/src/main/assets/whats-new.txt`.
+- The version lives in one place, `appVersion` in `app/build.gradle` (`vMAJOR.MID.MINOR`). **`tools/release.ps1 -Version 2.00.13 -Note "..."`** (or `tools/release.sh`) bumps it together with the README badge and What's New, checks them, commits as `Release v2.00.13 - ...` and pushes. Details and troubleshooting: [`docs/RELEASING.md`](docs/RELEASING.md).
 - CI signs the APK with the live secrets and publishes `moonlight-vX.Y.Z.apk` as a GitHub Release, which is what the in-app updater reads.
 - Pushes to the `Testing` branch containing a version number in the commit message trigger `.github/workflows/build-testing-apk.yml` to publish a side-by-side `Moonlight Testing` (`com.scell.moonlight.testing`) pre-release.
 

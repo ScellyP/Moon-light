@@ -216,6 +216,11 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
                     "Keep downloading when you switch to another app. Android will ask for notification permission the first time.",
                     AppSettings.backgroundDownloads,
                 ) { AppSettings.changeBackgroundDownloads(context, it) }
+                SwitchRow(
+                    "Keep the full audio of chapter videos",
+                    "A video with chapters becomes a playlist of songs. With this on, the whole video's audio is also kept (about 1 MB per minute), so a chapter song can be trimmed outside its own chapter. Applies to videos downloaded from now on.",
+                    AppSettings.keepChapterSource,
+                ) { AppSettings.changeKeepChapterSource(it) }
                 }
                 "YouTube Music" -> {
                 val signedIn = YtAccount.isSignedIn
@@ -240,6 +245,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
                 }
                 "Library" -> {
                 CoverSection()
+                FitCoversSection()
                 DuplicateSection()
                 BackupSection()
                 }

@@ -66,4 +66,4 @@ Or:
 ```bash
 node test-environment/run-tests.js
 ```
-This runs all Node.js unit tests (`tests/*.test.js`) and reports pass/fail summaries.
+This runs the checks that exist today (`tests/release-check.js` and `tests/kotlin-jvm.test.js`) and reports pass/fail summaries.

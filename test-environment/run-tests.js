@@ -9,25 +9,10 @@ const path = require('path');
 const ROOT_DIR = path.resolve(__dirname, '..');
 const TESTS_DIR = path.resolve(ROOT_DIR, 'tests');
 
+// The old WebView-era scripts were removed with the WebView UI. What exists now:
 const testFiles = [
-  'song-download.test.js',
-  'download-queue.test.js',
-  'playlist-records.test.js',
-  'index-html.test.js',
-  'playlist-editor.test.js',
-  'song-search.test.js',
-  'song-memory.test.js',
-  'settings-menu.test.js',
-  'playlist-sheet.test.js',
-  'playlist-picker.test.js',
-  'playlist-header.test.js',
-  'spotify-home.test.js',
-  'spotify-tabs.test.js',
-  'player-app.test.js',
-  'theme-extraction.test.js',
-  'moon-sky.test.js',
-  'song-backup.test.js',
-  'playlist-share.test.js'
+  'release-check.js',
+  'kotlin-jvm.test.js'
 ];
 
 console.log('\n========================================================');

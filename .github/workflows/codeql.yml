@@ -1,0 +1,52 @@
+name: CodeQL
+
+# GitHub's own code scanning. It reads the code (nothing is installed in your account, nothing is sent elsewhere) and
+# lists problems such as path traversal under Security > Code scanning. JavaScript covers test-environment/server.js,
+# the file the earlier path-traversal bug was in; "actions" checks the workflows themselves (leaky secrets, unsafe inputs).
+# Android's Kotlin code needs a full build to be scanned, so it is not included here.
+
+on:
+  push:
+    branches: [ master, main, Testing ]
+    paths:
+      - '**.js'
+      - '.github/workflows/**'
+  pull_request:
+    branches: [ master, main ]
+  schedule:
+    - cron: '23 4 * * 1'          # every Monday
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [ javascript-typescript, actions ]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:${{ matrix.language }}

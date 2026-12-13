@@ -1,0 +1,21 @@
+# Dependabot opens a pull request when a library or workflow action has a newer version (security fixes first).
+# It only proposes changes; nothing is merged or built until you do it yourself.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels: [ dependencies ]
+  - package-ecosystem: gradle
+    directory: "/app"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels: [ dependencies ]
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    labels: [ dependencies ]
