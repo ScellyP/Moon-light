@@ -16,7 +16,7 @@ import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
 /**
- * TLS-pinned HTTPS client talking to Moonlight Desktop's LanSyncServer (/api/v1/*).
+ * TLS-pinned HTTPS client talking to Moonlight Desktop's LanSyncServer (/api/v1 endpoints).
  * Enforces certificate SHA-256 pinning and satisfies android:usesCleartextTraffic="false".
  */
 class LanSyncClient {
