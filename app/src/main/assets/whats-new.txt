@@ -2,6 +2,7 @@
 // The version is added automatically.
 
 ## Highlights
+- Cleaner releases, optional full-audio for chapter videos, fit all covers, undo trim, security scanning
 - Security: code scanning, dependency updates and a security policy
 - **Smooth naming** — typing a new song name in the downloader is no longer laggy: similar-song checks now run in the background after you pause typing
 - Chapter playlists, song trimming, smooth tabs, fitted covers, no gap at the bottom, no play at zero volume
