@@ -94,13 +94,13 @@ jobs:
         run: ./gradlew assembleRelease assembleDebug --stacktrace
 
       - name: Upload release APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: moonlight-release-apk
           path: app/build/outputs/apk/release/app-release.apk
 
       - name: Upload debug APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: moonlight-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
