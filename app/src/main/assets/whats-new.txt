@@ -2,7 +2,7 @@
 // The version is added automatically.
 // Only list what changed in THIS version (since the previous release), not the app's whole history.
 
-## What's new in this update
+## Highlights
 - **Scan to pair** — LAN Sync now has a "Scan QR code from PC" button: point the camera at the QR in Moonlight PC and you are paired, no typing IP or PIN
 - Pairing falls back to the address found on Wi-Fi if the QR's address can't be reached, and shows clearer error messages
 - Fixed: Wi-Fi discovery could silently stop finding PCs after a failed lookup
