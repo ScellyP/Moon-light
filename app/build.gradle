@@ -12,7 +12,7 @@ android {
         minSdk 24
         targetSdk 34
         // Human-facing version (used by GitHub Releases tag, What's New, and in-app updater).
-        def appVersion = "v2.01.00"
+        def appVersion = "v2.01.01"
         // Every GitHub Actions run has a higher number than the last, so each
         // new APK is a valid *update* over the installed one (Android refuses
         // to install an APK whose versionCode is lower than the installed one).
@@ -159,6 +159,9 @@ dependencies {
     // this exact failure again.
     implementation 'androidx.media3:media3-exoplayer:1.4.1'
     implementation 'androidx.media3:media3-session:1.4.1'
+
+    // LAN Sync: scan the pairing QR code shown on Moonlight PC (bundled ZXing decoder, no Google Play services needed).
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
 
     // "Download songs": yt-dlp (+ Python, + ffmpeg for mp3 conversion and cover art) bundled in the
     // app, run by SongDownloader.kt. Both modules must have the same version. 0.17.4 is pinned like

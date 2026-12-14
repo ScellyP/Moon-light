@@ -83,7 +83,7 @@ class LanSyncDiscovery(context: Context) {
             return
         }
         @Suppress("DEPRECATION")
-        mgr.resolveService(
+        try { mgr.resolveService(
             next,
             object : NsdManager.ResolveListener {
                 override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
@@ -119,7 +119,11 @@ class LanSyncDiscovery(context: Context) {
                     }
                 }
             },
-        )
+        ) } catch (_: Exception) {
+            // e.g. "listener already in use": without this the queue would stay locked and discovery would silently die.
+            resolving.set(false)
+            if (resolveQueue.isNotEmpty()) drainResolveQueue(onFound)
+        }
     }
 
     @Suppress("DEPRECATION")

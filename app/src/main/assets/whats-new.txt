@@ -1,27 +1,9 @@
 // What's New in Moonlight (supports # / ## headings, - bullets, **bold**, `code`). Lines starting with // are ignored.
 // The version is added automatically.
+// Only list what changed in THIS version (since the previous release), not the app's whole history.
 
-## Highlights
-- **LAN Sync with Windows PC** — pair over local Wi-Fi (mDNS + pinned TLS 1.3 + 6-digit PIN), preview diffs before syncing, and safely sync songs, playlists, covers, likes, recents, edits, and podcasts with pre-sync snapshots and `.sync-trash` protection
-- Cleaner releases, optional full-audio for chapter videos, fit all covers, undo trim, security scanning
-- Cleaner releases, optional full-audio for chapter videos, fit all covers, undo trim, security scanning
-- Security: code scanning, dependency updates and a security policy
-- **Smooth naming** — typing a new song name in the downloader is no longer laggy: similar-song checks now run in the background after you pause typing
-- Chapter playlists, song trimming, smooth tabs, fitted covers, no gap at the bottom, no play at zero volume
-- Chapter playlists, song trimming, smooth tabs, fitted covers, no gap at the bottom, no play at zero volume
-- **Update 2.00.02** — a maintenance release: the release pipeline now double-checks that every new version is published as the latest release, so the in-app updater always finds it. No changes to how the app looks or plays
-- **Security fix** — a path-traversal hole (reading files outside the folder through `..` in a URL) is closed in the developer test server. Nothing changes in how the app looks or plays; updating is recommended
-- **Native Jetpack Compose UI (Moonlight 2.0)** — rebuilt from the ground up with native Android Compose screens (replacing the WebView UI), smoother transitions, edge-to-edge layout, and a new splash screen
-- **YouTube Music Home & history sync** — browse YouTube Music recommendation shelves on Home, stream tracks with a Download button in Now Playing, and optionally sync plays and likes to your YouTube Music history in Settings
-- **Spotify playlist import** — paste a shared public Spotify playlist or album link to look up tracks on YouTube Music and download them into a matching playlist
-- **Custom accent colours** — pick a preset accent or any custom colour from the colour wheel in Settings > Appearance, alongside cover-art tinting
-- **Even volume for your own songs** — Moonlight measures how loud each local song is and evens them out. Pick Quiet, Normal or Loud in Settings > Playback. Streamed songs are left alone
-- **Now Playing** — drag the player up from the mini player and down to close it, with a sleep timer and a Download button for streamed songs
-- **Playlists** — add songs, reorder by dragging, rename, describe, change the cover and share a playlist as a `.moonlight` file. Opening one downloads its songs and skips the ones you already have
-- **Playlist links** — paste a YouTube playlist link in the downloader to download it
-- **Drag to reorder** the queue, playlists and the dock; the Download tab can be hidden and opened from Settings
-- **Edit songs in a bulk download** — tap the pencil next to a waiting song to change its name and cover
-- **Podcasts** — a playback speed for each channel
-- **Autoplay blacklist** — choose playlists that never start by themselves when Bluetooth connects
-- **Backup & updates** — your settings and followed channels are copied to the Moonlight folder and restored after a reinstall, and in-app/background updates continue through GitHub Releases
-- **Fixes** — streaming recovers by updating its engine, and Play no longer brings back the previous song while a stream loads
+## What's new in this update
+- **Scan to pair** — LAN Sync now has a "Scan QR code from PC" button: point the camera at the QR in Moonlight PC and you are paired, no typing IP or PIN
+- Pairing falls back to the address found on Wi-Fi if the QR's address can't be reached, and shows clearer error messages
+- Fixed: Wi-Fi discovery could silently stop finding PCs after a failed lookup
+- Fixed: a PC you just paired no longer lingers in "Nearby PCs"

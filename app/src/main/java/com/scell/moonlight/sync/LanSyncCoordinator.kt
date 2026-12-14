@@ -82,6 +82,7 @@ object LanSyncCoordinator {
         pairInternal(context, host.trim(), port, pin, expectedCertSha256 = null, expectedCertPrefix = null)
     }
 
+    /** Pairs from the PC's pairing QR code (or pasted JSON); both carry the same payload. */
     fun pairFromJson(context: Context, rawJson: String) {
         try {
             val obj = JSONObject(rawJson.trim())
@@ -89,10 +90,27 @@ object LanSyncCoordinator {
             val port = obj.getInt("port")
             val pin = obj.getString("pin")
             val certSha = obj.optString("certSha256").ifBlank { null }
-            pairInternal(context, host, port, pin, expectedCertSha256 = certSha, expectedCertPrefix = null)
+            // If the QR's address is unreachable (e.g. PC has several adapters) try the address mDNS found for the same PC.
+            val deviceId = obj.optString("deviceId")
+            val alt = discovered.firstOrNull { deviceId.isNotBlank() && it.deviceId == deviceId }
+                ?.let { it.host to it.port }
+                ?.takeIf { it.first != host || it.second != port }
+            pairInternal(
+                context, host, port, pin,
+                expectedCertSha256 = certSha,
+                expectedCertPrefix = null,
+                fallbackEndpoints = listOfNotNull(alt),
+            )
         } catch (e: Exception) {
-            errorMessage = "Invalid pairing JSON: ${e.message ?: "check format"}"
+            errorMessage = "That doesn't look like a Moonlight pairing code. Scan the QR shown in Moonlight PC → Settings → LAN Sync."
+            phase = SyncPhase.ERROR
         }
+    }
+
+    /** Called when the QR scanner was cancelled or could not start. */
+    fun reportScanProblem(message: String) {
+        errorMessage = message
+        phase = SyncPhase.ERROR
     }
 
     private fun pairInternal(
@@ -102,6 +120,7 @@ object LanSyncCoordinator {
         pin: String,
         expectedCertSha256: String?,
         expectedCertPrefix: String?,
+        fallbackEndpoints: List<Pair<String, Int>> = emptyList(),
     ) {
         if (host.isBlank() || port !in 1..65535 || pin.trim().length != 6) {
             errorMessage = "Enter a valid host, port, and 6-digit PIN."
@@ -114,20 +133,36 @@ object LanSyncCoordinator {
         worker.execute {
             try {
                 val store = LanSyncStore(appCtx)
-                val peer = LanSyncClient().pair(
-                    host = host,
-                    port = port,
-                    androidDeviceId = store.getOrCreateDeviceId(),
-                    androidDeviceName = store.deviceName(),
-                    pin = pin,
-                    expectedCertSha256 = expectedCertSha256,
-                    expectedCertPrefix = expectedCertPrefix,
-                )
+                var found: PairedPcPeer? = null
+                var unreachable: java.io.IOException? = null
+                for ((h, p) in listOf(host to port) + fallbackEndpoints) {
+                    try {
+                        found = LanSyncClient().pair(
+                            host = h,
+                            port = p,
+                            androidDeviceId = store.getOrCreateDeviceId(),
+                            androidDeviceName = store.deviceName(),
+                            pin = pin,
+                            expectedCertSha256 = expectedCertSha256,
+                            expectedCertPrefix = expectedCertPrefix,
+                        )
+                        break
+                    } catch (e: java.io.IOException) {
+                        unreachable = e // network problem: try the next known address
+                    }
+                }
+                val peer: PairedPcPeer = found ?: run {
+                    throw IllegalStateException(
+                        "Couldn't reach the PC at $host:$port. Make sure the phone and PC are on the same Wi-Fi " +
+                            "(and that Windows Firewall allows Moonlight). ${unreachable?.message.orEmpty()}".trim(),
+                    )
+                }
                 store.savePeer(peer)
                 main.post {
                     pairedPeers = store.listPeers()
                     phase = SyncPhase.DONE
                     statusMessage = "Paired with ${peer.deviceName}"
+                    discovered = discovered.filterNot { it.deviceId == peer.deviceId }
                 }
             } catch (e: Exception) {
                 main.post {

@@ -2,6 +2,7 @@ package com.scell.moonlight.ui.screens
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +43,8 @@ import com.scell.moonlight.sync.SyncPhase
 import com.scell.moonlight.sync.SyncResolutionChoice
 import com.scell.moonlight.ui.activityViewModel
 import com.scell.moonlight.ui.theme.LocalTint
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import java.text.DateFormat
 import java.util.Date
 
@@ -60,6 +63,24 @@ fun LanSyncSection() {
     var showManualDialog by remember { mutableStateOf(false) }
     var showPasteJsonDialog by remember { mutableStateOf(false) }
     var confirmUnpair by remember { mutableStateOf<PairedPcPeer?>(null) }
+
+    val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val text = result.contents
+        if (!text.isNullOrBlank()) {
+            LanSyncCoordinator.pairFromJson(context, text)
+        } else if (result.originalIntent?.getBooleanExtra(com.google.zxing.client.android.Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true) {
+            LanSyncCoordinator.reportScanProblem("Camera permission is needed to scan the QR code. You can still use Enter IP & PIN.")
+        }
+    }
+    val startScan = {
+        scanLauncher.launch(
+            ScanOptions()
+                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                .setPrompt("Scan the QR code in Moonlight PC → Settings → LAN Sync → Pair Phone")
+                .setBeepEnabled(false)
+                .setOrientationLocked(false),
+        )
+    }
 
     val phase = LanSyncCoordinator.phase
     val busy = phase == SyncPhase.PAIRING || phase == SyncPhase.PREVIEWING || phase == SyncPhase.SYNCING
@@ -191,6 +212,20 @@ fun LanSyncSection() {
         }
     }
 
+    Button(
+        onClick = startScan,
+        enabled = !busy,
+        colors = ButtonDefaults.buttonColors(containerColor = tint.accent, contentColor = Color.Black),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+    ) {
+        Text("Scan QR code from PC", fontWeight = FontWeight.Bold)
+    }
+    Text(
+        "On the PC open Settings → LAN Sync → Pair Phone, then scan the code.",
+        color = tint.muted,
+        fontSize = 12.sp,
+    )
+
     GroupTitle("Paired PCs")
     if (LanSyncCoordinator.pairedPeers.isEmpty()) {
         Text("No PCs paired yet.", color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
@@ -249,7 +284,7 @@ fun LanSyncSection() {
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(enabled = !busy, onClick = { showPasteJsonDialog = true }) {
-            Text("Paste Pairing JSON", color = tint.accent, fontWeight = FontWeight.SemiBold)
+            Text("Paste pairing code", color = tint.accent, fontWeight = FontWeight.SemiBold)
         }
         TextButton(enabled = !busy, onClick = { showManualDialog = true }) {
             Text("Enter IP & PIN", color = tint.accent, fontWeight = FontWeight.SemiBold)
