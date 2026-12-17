@@ -172,10 +172,29 @@ fun HomeScreen(onOpenList: (String?) -> Unit, onOpenSettings: () -> Unit, onOpen
                 }
             }
         }
-        item(key = "made-h") { ShelfTitle("Made for you") }
+        item(key = "made-h") { ShelfTitle("Built-in") }
         item(key = "made") {
+            val unsortedSongs = remember(tracks) {
+                tracks.filter { t -> t.playlists.any { com.scell.moonlight.SongLibrary.isUnsortedName(it) } }
+            }
+            val unsortedCover = if (PlaylistCoverStore.has(com.scell.moonlight.SongLibrary.UNSORTED_PLAYLIST)) {
+                PlaylistCoverStore.coverId(com.scell.moonlight.SongLibrary.UNSORTED_PLAYLIST)
+            } else {
+                unsortedSongs.firstOrNull()?.id
+            }
             LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { Card(all, "Your whole sky") { onOpenList(null) } }
+                item {
+                    Card(
+                        HomeList(
+                            com.scell.moonlight.SongLibrary.UNSORTED_PLAYLIST,
+                            "Unsorted",
+                            unsortedSongs.size,
+                            unsortedCover,
+                        ),
+                        if (unsortedSongs.isEmpty()) "All songs sorted" else "${unsortedSongs.size} ${if (unsortedSongs.size == 1) "song" else "songs"}",
+                    ) { onOpenList(com.scell.moonlight.SongLibrary.UNSORTED_PLAYLIST) }
+                }
                 if (likedSongs.isNotEmpty()) {
                     item { Card(HomeList(PlayerViewModel.LIKED, "Liked", likedSongs.size, likedSongs.last().id), "${likedSongs.size} ${if (likedSongs.size == 1) "song" else "songs"}") { onOpenList(PlayerViewModel.LIKED) } }
                 }

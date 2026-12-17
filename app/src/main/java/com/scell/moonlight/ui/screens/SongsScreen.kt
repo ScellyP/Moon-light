@@ -247,7 +247,7 @@ fun SongsScreen(onBack: () -> Unit, vm: PlayerViewModel = activityViewModel()) {
     pickSheet?.let {
         com.scell.moonlight.ui.components.PlaylistPickSheet(
             title = if (picked.size == 1) "Add 1 song to a playlist" else "Add ${picked.size} songs to a playlist",
-            removeFrom = listName?.takeIf { !PlayerViewModel.isVirtual(it) },
+            removeFrom = listName?.takeIf { !PlayerViewModel.isVirtual(it) && !com.scell.moonlight.SongLibrary.isUnsortedName(it) },
             names = com.scell.moonlight.player.PlaylistOps.namesByRecent(allTracks),
             onPick = { name, moving ->
                 pickSheet = null

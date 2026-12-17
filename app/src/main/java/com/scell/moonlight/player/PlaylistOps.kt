@@ -31,19 +31,20 @@ object PlaylistOps {
 
     /** Safe on the main thread: reads the copy kept by [reload]. */
     fun meta(name: String): Meta? = metas[key(name)]
-    fun canRenameOrDelete(name: String) = meta(name)?.source == "user"
+    fun canRenameOrDelete(name: String) = meta(name)?.source == "user" && !SongLibrary.isUnsortedName(name)
 
     /**
      * The playlist names found on [tracks], the ones listened to most recently first (the newest play of any of their
      * songs counts); playlists never played follow in alphabetical order.
      */
-    fun namesByRecent(tracks: List<Track>): List<String> {
+    fun namesByRecent(tracks: List<Track>, includeUnsorted: Boolean = false): List<String> {
         val shown = LinkedHashMap<String, String>()
         val latest = HashMap<String, Long>()
         for (t in tracks) {
             val at = SongMemory.lastPlayedAt(t.id)
             for (p in t.playlists) {
                 if (p.isBlank()) continue
+                if (!includeUnsorted && SongLibrary.isUnsortedName(p)) continue
                 val k = p.lowercase()
                 shown.putIfAbsent(k, p)
                 if (at > (latest[k] ?: 0L)) latest[k] = at
@@ -67,7 +68,25 @@ object PlaylistOps {
 
     fun setDescription(name: String, text: String): Boolean = try { lib().setDescription(name, text) } catch (e: Exception) { false }
 
-    fun delete(name: String): Boolean = try { lib().deleteByName(name) } catch (e: Exception) { false }
+    fun delete(name: String): Boolean = try {
+        val lib = lib()
+        val songs = lib.findByName(name)?.optJSONArray("songs")
+        val deletedRefs = ArrayList<Triple<String, String, Long>>()
+        if (songs != null) {
+            for (i in 0 until songs.length()) {
+                val s = songs.optJSONObject(i) ?: continue
+                val r = s.optString("ref")
+                if (r.isNotEmpty()) deletedRefs.add(Triple(r, s.optString("title"), s.optLong("size", 0L)))
+            }
+        }
+        val ok = lib.deleteByName(name)
+        if (ok) {
+            for ((r, t, sz) in deletedRefs) {
+                lib.ensureUnsortedStateForRef(r, t, sz)
+            }
+        }
+        ok
+    } catch (e: Exception) { false }
 
     /** Saves the order of [kept] and takes [removed] out of the playlist. Song files are never touched. */
     fun apply(name: String, kept: List<Track>, removed: List<Track>): Boolean = try {

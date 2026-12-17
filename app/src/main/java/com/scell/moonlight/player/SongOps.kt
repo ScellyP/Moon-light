@@ -44,7 +44,11 @@ object SongOps {
         val ref = lib.refFor(f) ?: return false
         return try {
             lib.migrateFolder(name.trim())
-            lib.removeSong(name.trim(), ref)
+            val ok = lib.removeSong(name.trim(), ref)
+            if (ok && !SongLibrary.isUnsortedName(name)) {
+                lib.ensureUnsortedStateForRef(ref, f.nameWithoutExtension, f.length())
+            }
+            ok
         } catch (e: Exception) { false }
     }
 

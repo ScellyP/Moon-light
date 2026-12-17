@@ -106,8 +106,11 @@ fun PlaylistMenu(name: String, tracks: List<Track>, all: List<Track>, vm: Player
         ) {
             Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
                 Text(name, color = tint.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
-                MenuLine(MoonIcons.PlaylistAdd, "Add songs") { screen = "add" }
-                MenuLine(MoonIcons.Queue, "Reorder and remove songs") { screen = "order" }
+                val isUnsorted = com.scell.moonlight.SongLibrary.isUnsortedName(name)
+                if (!isUnsorted) {
+                    MenuLine(MoonIcons.PlaylistAdd, "Add songs") { screen = "add" }
+                    MenuLine(MoonIcons.Queue, "Reorder and remove songs") { screen = "order" }
+                }
                 if (own) MenuLine(MoonIcons.Pencil, "Rename") { screen = "rename" }
                 MenuLine(MoonIcons.Pencil, "Description") { screen = "desc" }
                 MenuLine(MoonIcons.Share, "Share as a .moonlight file") { sharePlaylist(true) }

@@ -57,6 +57,7 @@ class LibraryScanner(private val context: Context) {
             library.ensureSongsDir()
             library.migrateFolders(files)
             library.relinkAndBackfill(files)
+            library.reconcileUnsorted(files)
         } catch (e: Exception) {
             // Playlist files are an addition: the scan works without them.
         }
