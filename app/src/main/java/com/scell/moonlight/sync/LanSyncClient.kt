@@ -26,6 +26,7 @@ class LanSyncClient {
         val deviceName: String,
         val pairingActive: Boolean,
         val certSha256: String,
+        val syncStamp: String = "",
     )
 
     fun fetchPublicInfo(
@@ -53,6 +54,7 @@ class LanSyncClient {
                 deviceName = dev.getString("deviceName"),
                 pairingActive = root.optBoolean("pairingActive", false),
                 certSha256 = observed[0] ?: root.optString("certSha256"),
+                syncStamp = root.optString("syncStamp", ""),
             )
         } finally {
             conn.disconnect()
@@ -125,6 +127,22 @@ class LanSyncClient {
             if (code == 401) throw SecurityException("This phone is no longer connected to the PC. Please connect again.")
             if (code !in 200..299) throw IllegalStateException("Could not check playlists on PC (error $code)")
             JSONObject(body)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun headExists(peer: PairedPcPeer, urlPath: String): Boolean {
+        val conn = openPinned(
+            url = "https://${peer.host}:${peer.port}$urlPath",
+            method = "HEAD",
+            expectedSha256 = peer.certSha256,
+            token = peer.token,
+        )
+        return try {
+            val code = conn.responseCode
+            if (code == 401) throw SecurityException("This phone is no longer connected to the PC. Please connect again.")
+            code in 200..299
         } finally {
             conn.disconnect()
         }

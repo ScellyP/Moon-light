@@ -59,6 +59,9 @@ class ComposeActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         playerVm.refresh()                       // also picks up access granted in Settings
+        com.scell.moonlight.sync.LanSyncCoordinator.onAppForeground(applicationContext) {
+            playerVm.refresh()
+        }
     }
 
     private var downloaderAttached = false
@@ -105,6 +108,7 @@ class ComposeActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        com.scell.moonlight.sync.LanSyncCoordinator.onAppBackground()
         val app = applicationContext
         Thread { com.scell.moonlight.player.SettingsBackup.write(app) }.start()      // the copy of settings and channels
     }

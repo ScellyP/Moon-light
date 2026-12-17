@@ -64,6 +64,9 @@ class SongLibrary(
 
         private val ID_RE = Regex("^[a-z0-9][a-z0-9-]{0,79}$")
 
+        @Volatile
+        var onLibraryChanged: (() -> Unit)? = null
+
         /** ASCII id fragment for a playlist name; names with no ASCII letters get a stable hash. */
         fun slug(name: String): String {
             val folded = Normalizer.normalize(name.trim(), Normalizer.Form.NFD)
@@ -370,6 +373,7 @@ class SongLibrary(
                 target.writeText(clean.toString(2))
                 tmp.delete()
             }
+            if (!preserveUpdatedAt) onLibraryChanged?.invoke()
             true
         } catch (e: Exception) {
             false
@@ -413,7 +417,7 @@ class SongLibrary(
      * a playlist that follows a folder would just be made again from the folder.
      */
     @Synchronized
-    fun softDeleteById(id: String): Boolean {
+    fun softDeleteById(id: String, notifyChange: Boolean = true): Boolean {
         if (!validId(id)) return false
         return try {
             val trash = File(playlistsDir, ".deleted")
@@ -424,7 +428,9 @@ class SongLibrary(
                 val f = File(playlistsDir, id + suffix)
                 if (f.exists() && !f.renameTo(File(trash, "$id-$stamp$suffix"))) ok = false
             }
-            ok && !fileOf(id).exists()
+            val deleted = ok && !fileOf(id).exists()
+            if (deleted && notifyChange) onLibraryChanged?.invoke()
+            deleted
         } catch (e: Exception) {
             false
         }
@@ -436,19 +442,7 @@ class SongLibrary(
         if (m.optString("source") != "user") return false
         val id = m.optString("id")
         if (!validId(id)) return false
-        return try {
-            val trash = File(playlistsDir, ".deleted")
-            trash.mkdirs()
-            val stamp = System.currentTimeMillis()
-            var ok = true
-            for (suffix in listOf(".json", ".json.bak")) {
-                val f = File(playlistsDir, id + suffix)
-                if (f.exists() && !f.renameTo(File(trash, "$id-$stamp$suffix"))) ok = false
-            }
-            ok && !fileOf(id).exists()
-        } catch (e: Exception) {
-            false
-        }
+        return softDeleteById(id, notifyChange = true)
     }
 
     /** Renames a playlist made in the app (source "user"). False when the name is empty, taken, or the playlist follows a folder. */

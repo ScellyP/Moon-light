@@ -3,22 +3,28 @@ package com.scell.moonlight.ui.screens
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,20 +37,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import com.scell.moonlight.sync.DiscoveredPc
 import com.scell.moonlight.sync.LanSyncCoordinator
 import com.scell.moonlight.sync.PairedPcPeer
 import com.scell.moonlight.sync.SyncPhase
-import com.scell.moonlight.sync.SyncResolutionChoice
 import com.scell.moonlight.ui.activityViewModel
 import com.scell.moonlight.ui.theme.LocalTint
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import java.text.DateFormat
 import java.util.Date
 
@@ -63,13 +70,14 @@ fun LanSyncSection() {
     var showManualDialog by remember { mutableStateOf(false) }
     var showPasteJsonDialog by remember { mutableStateOf(false) }
     var confirmUnpair by remember { mutableStateOf<PairedPcPeer?>(null) }
+    var showTroubleOptions by remember { mutableStateOf(false) }
 
     val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
         val text = result.contents
         if (!text.isNullOrBlank()) {
             LanSyncCoordinator.pairFromJson(context, text)
         } else if (result.originalIntent?.getBooleanExtra(com.google.zxing.client.android.Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true) {
-            LanSyncCoordinator.reportScanProblem("Camera permission is needed to scan the QR code. You can still use Paste code.")
+            LanSyncCoordinator.reportScanProblem("Camera permission is needed to scan the QR code. You can still use Having trouble connecting? → Paste code.")
         }
     }
     val startScan = {
@@ -86,129 +94,122 @@ fun LanSyncSection() {
     val busy = phase == SyncPhase.PAIRING || phase == SyncPhase.PREVIEWING || phase == SyncPhase.SYNCING
 
     Text(
-        "Keep your playlists the same on your phone and Windows PC over the same Wi-Fi.",
+        "Connect your PC once. After that, playlists and any missing songs in them sync automatically whenever both devices are on the same Wi-Fi.",
         color = tint.muted,
         fontSize = 13.sp,
-        modifier = Modifier.padding(bottom = 10.dp),
+        modifier = Modifier.padding(bottom = 12.dp),
     )
 
-    if (LanSyncCoordinator.errorMessage.isNotBlank()) {
-        Text(
-            LanSyncCoordinator.errorMessage,
-            color = Color(0xFFEB5757),
-            fontSize = 13.sp,
-            modifier = Modifier.padding(bottom = 8.dp),
-        )
+    // Live status card matching Windows Phone Sync status pill & panel style
+    val dotColor = when {
+        LanSyncCoordinator.errorMessage.isNotBlank() || phase == SyncPhase.ERROR -> Color(0xFFEB5757)
+        phase == SyncPhase.PAIRING || phase == SyncPhase.SYNCING || phase == SyncPhase.PREVIEWING -> Color(0xFFF2C94C)
+        LanSyncCoordinator.pairedPeers.isNotEmpty() -> Color(0xFF1DB954)
+        else -> tint.muted
     }
-    if (LanSyncCoordinator.statusMessage.isNotBlank()) {
-        Text(
-            LanSyncCoordinator.statusMessage,
-            color = tint.text,
-            fontSize = 13.sp,
-            modifier = Modifier.padding(bottom = 6.dp),
-        )
+    val statusHeadline = when {
+        LanSyncCoordinator.errorMessage.isNotBlank() -> LanSyncCoordinator.errorMessage
+        LanSyncCoordinator.statusMessage.isNotBlank() -> LanSyncCoordinator.statusMessage
+        LanSyncCoordinator.pairedPeers.isNotEmpty() -> "Auto-sync is on (${LanSyncCoordinator.pairedPeers.size} PC connected)"
+        else -> "Not connected to a PC yet"
     }
-    if (phase == SyncPhase.SYNCING) {
-        LinearProgressIndicator(
-            progress = { LanSyncCoordinator.progressPercent / 100f },
-            color = tint.accent,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        )
-        TextButton(onClick = { LanSyncCoordinator.cancelActiveSync() }) {
-            Text("Cancel sync", color = Color(0xFFEB5757))
+    Surface(
+        color = tint.text.copy(alpha = 0.06f),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, tint.text.copy(alpha = 0.12f)),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(dotColor),
+                )
+                Text(
+                    text = statusHeadline,
+                    color = if (LanSyncCoordinator.errorMessage.isNotBlank()) Color(0xFFEB5757) else tint.text,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (phase == SyncPhase.SYNCING) {
+                LinearProgressIndicator(
+                    progress = { LanSyncCoordinator.progressPercent / 100f },
+                    color = tint.accent,
+                    trackColor = tint.text.copy(alpha = 0.12f),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(
+                    onClick = { LanSyncCoordinator.cancelActiveSync() },
+                    modifier = Modifier.align(Alignment.End),
+                ) {
+                    Text("Cancel", color = Color(0xFFEB5757), fontSize = 12.sp)
+                }
+            }
         }
     }
 
-    // Dry-run diff preview card
-    LanSyncCoordinator.pendingPlan?.let { plan ->
-        val s = plan.summary
-        val nothingToDo = s.playlistPullCount == 0 &&
-            s.playlistPushCount == 0 &&
-            s.playlistDeletePhoneCount == 0 &&
-            s.playlistDeletePcCount == 0 &&
-            LanSyncCoordinator.pendingConflicts.isEmpty()
+    // Editable device name displayed in Settings
+    var nameInput by remember(LanSyncCoordinator.deviceName) { mutableStateOf(LanSyncCoordinator.deviceName) }
+    Surface(
+        color = tint.text.copy(alpha = 0.06f),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, tint.text.copy(alpha = 0.12f)),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(tint.text.copy(alpha = 0.08f))
-                .border(1.dp, tint.accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Ready to sync with ${plan.peer.deviceName}", color = tint.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            if (nothingToDo) {
-                Text("• Your playlists are already up to date.", color = tint.muted, fontSize = 13.sp)
-            } else {
-                Text("• Copy to phone: ${s.playlistPullCount} playlist(s)", color = tint.text, fontSize = 13.sp)
-                Text("• Copy to PC: ${s.playlistPushCount} playlist(s)", color = tint.text, fontSize = 13.sp)
-                if (s.playlistDeletePhoneCount > 0 || s.playlistDeletePcCount > 0) {
-                    Text(
-                        "• Remove: ${s.playlistDeletePhoneCount} on phone, ${s.playlistDeletePcCount} on PC",
-                        color = tint.muted,
-                        fontSize = 13.sp,
-                    )
-                }
-            }
-
-            if (LanSyncCoordinator.pendingConflicts.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Changed on both devices (${LanSyncCoordinator.pendingConflicts.size})",
-                    color = Color(0xFFF2C94C),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                LanSyncCoordinator.pendingConflicts.forEach { c ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(tint.bg.copy(alpha = 0.45f))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(c.title, color = tint.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Phone: ${c.phoneSummary} • PC: ${c.pcSummary}", color = tint.muted, fontSize = 12.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val opts = buildList {
-                                add(SyncResolutionChoice.KEEP_PHONE to "Keep Phone")
-                                add(SyncResolutionChoice.KEEP_PC to "Keep PC")
-                                if (c.kind == "PLAYLIST") add(SyncResolutionChoice.MERGE_BOTH to "Combine Both")
-                            }
-                            opts.forEach { (choice, label) ->
-                                val selected = c.resolution == choice
-                                Text(
-                                    label,
-                                    color = if (selected) Color.Black else tint.text,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(if (selected) tint.accent else tint.text.copy(alpha = 0.14f))
-                                        .clickable { LanSyncCoordinator.setConflictResolution(c.kind, c.id, choice) }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
+            Text(
+                text = "This phone (${LanSyncCoordinator.deviceName})",
+                color = tint.text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "Shown on your PC when connected.",
+                color = tint.muted,
+                fontSize = 12.sp,
+            )
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Button(
-                    onClick = { LanSyncCoordinator.executePendingSync(context) { vm.refresh() } },
-                    enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(containerColor = tint.accent, contentColor = Color.Black),
-                ) {
-                    Text("Sync Now", fontWeight = FontWeight.Bold)
-                }
-                TextButton(onClick = { LanSyncCoordinator.cancelPendingPlan() }, enabled = !busy) {
-                    Text("Cancel", color = tint.muted)
+                BasicTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it.take(60) },
+                    singleLine = true,
+                    textStyle = TextStyle(color = tint.text, fontSize = 14.sp),
+                    cursorBrush = SolidColor(tint.accent),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(tint.text.copy(alpha = 0.10f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    decorationBox = { inner ->
+                        if (nameInput.isEmpty()) Text("Android Phone", color = tint.muted, fontSize = 14.sp)
+                        inner()
+                    },
+                )
+                if (nameInput.trim().isNotEmpty() && nameInput.trim() != LanSyncCoordinator.deviceName) {
+                    Button(
+                        onClick = { LanSyncCoordinator.updateDeviceName(context, nameInput) },
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = tint.accent, contentColor = Color.Black),
+                    ) {
+                        Text("Save", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
                 }
             }
         }
@@ -217,6 +218,7 @@ fun LanSyncSection() {
     Button(
         onClick = startScan,
         enabled = !busy,
+        shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(containerColor = tint.accent, contentColor = Color.Black),
         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
     ) {
@@ -232,25 +234,52 @@ fun LanSyncSection() {
     if (LanSyncCoordinator.pairedPeers.isEmpty()) {
         Text("No PCs connected yet.", color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
     } else {
-        LanSyncCoordinator.pairedPeers.forEach { peer ->
-            val last = if (peer.lastSyncAtMs > 0L) {
-                "Last synced ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(peer.lastSyncAtMs))}"
-            } else {
-                "Not synced yet"
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(peer.deviceName, color = tint.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(last, color = tint.muted, fontSize = 12.sp)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LanSyncCoordinator.pairedPeers.forEach { peer ->
+                val last = if (peer.lastSyncAtMs > 0L) {
+                    "Last synced ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(peer.lastSyncAtMs))}"
+                } else {
+                    "Waiting for first sync"
                 }
-                TextButton(enabled = !busy, onClick = { LanSyncCoordinator.previewSync(context, peer) }) {
-                    Text("Sync", color = tint.accent, fontWeight = FontWeight.Bold)
-                }
-                TextButton(enabled = !busy, onClick = { confirmUnpair = peer }) {
-                    Text("Disconnect", color = Color(0xFFEB5757))
+                Surface(
+                    color = tint.text.copy(alpha = 0.06f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, tint.text.copy(alpha = 0.12f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                peer.deviceName,
+                                color = tint.text,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(last, color = tint.muted, fontSize = 12.sp)
+                        }
+                        Button(
+                            enabled = !busy,
+                            onClick = { LanSyncCoordinator.syncNow(context, peer) { vm.refresh() } },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = tint.accent, contentColor = Color.Black),
+                        ) {
+                            Text("Sync Now", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            enabled = !busy,
+                            onClick = { confirmUnpair = peer },
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, tint.text.copy(alpha = 0.2f)),
+                        ) {
+                            Text("Disconnect", color = Color(0xFFEB5757), fontSize = 12.sp)
+                        }
+                    }
                 }
             }
         }
@@ -265,41 +294,48 @@ fun LanSyncSection() {
             modifier = Modifier.padding(vertical = 6.dp),
         )
     } else {
-        LanSyncCoordinator.discovered.forEach { pc ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = !busy) { pinDialogPc = pc }
-                    .padding(vertical = 10.dp, horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(pc.deviceName, color = tint.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    Text("Tap to connect", color = tint.muted, fontSize = 12.sp)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LanSyncCoordinator.discovered.forEach { pc ->
+                Surface(
+                    color = tint.text.copy(alpha = 0.06f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, tint.text.copy(alpha = 0.12f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(enabled = !busy) { pinDialogPc = pc },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(pc.deviceName, color = tint.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Tap to connect", color = tint.muted, fontSize = 12.sp)
+                        }
+                        Text("Connect", color = tint.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
-                Text("Connect", color = tint.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
 
-    var showTroubleOptions by remember { mutableStateOf(false) }
-    Spacer(Modifier.height(6.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextButton(enabled = !busy, onClick = { showPasteJsonDialog = true }) {
-            Text("Paste code", color = tint.accent, fontWeight = FontWeight.SemiBold)
-        }
-        TextButton(enabled = !busy, onClick = { showTroubleOptions = !showTroubleOptions }) {
-            Text(
-                if (showTroubleOptions) "Hide manual option" else "Having trouble connecting?",
-                color = tint.muted,
-                fontWeight = FontWeight.Medium,
-            )
-        }
+    Spacer(Modifier.height(10.dp))
+    TextButton(enabled = !busy, onClick = { showTroubleOptions = !showTroubleOptions }) {
+        Text(
+            if (showTroubleOptions) "Hide extra options" else "Having trouble connecting?",
+            color = tint.muted,
+            fontWeight = FontWeight.Medium,
+        )
     }
     if (showTroubleOptions) {
-        TextButton(enabled = !busy, onClick = { showManualDialog = true }) {
-            Text("Enter PC address manually", color = tint.accent, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(enabled = !busy, onClick = { showPasteJsonDialog = true }) {
+                Text("Paste code", color = tint.accent, fontWeight = FontWeight.SemiBold)
+            }
+            TextButton(enabled = !busy, onClick = { showManualDialog = true }) {
+                Text("Enter PC address manually", color = tint.accent, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 

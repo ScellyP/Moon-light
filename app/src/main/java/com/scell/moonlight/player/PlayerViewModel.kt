@@ -57,6 +57,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         PlayerController.connect(app)
     }
 
+    private var lastScannedCount: Int = -1
+
     /** Re-reads the library. Safe to call often (resume, after granting access). */
     fun refresh() {
         val app = getApplication<Application>()
@@ -67,10 +69,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         _scanning.value = true
         viewModelScope.launch {
             val list = withContext(Dispatchers.IO) { LibraryScanner(app).scan().also { PlaylistOps.reload() } }
+            val prevCount = lastScannedCount
+            lastScannedCount = list.size
             _tracks.value = list
             PlayerController.setLibrary(list)
             LoudnessWorker.onLibrary(list)
             _scanning.value = false
+            if (prevCount >= 0 && list.size != prevCount) {
+                com.scell.moonlight.sync.LanSyncCoordinator.notifyLocalLibraryChanged(app)
+            }
             pendingPlay?.let { (path, playlist) ->
                 val ids = (if (playlist.isEmpty()) list else list.filter { t -> t.playlists.any { it.equals(playlist, true) } }).map { it.id }
                 if (path in ids) { pendingPlay = null; PlayerController.play(ids, path) }

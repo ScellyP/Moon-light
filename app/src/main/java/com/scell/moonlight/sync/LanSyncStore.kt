@@ -26,7 +26,22 @@ class LanSyncStore(context: Context) {
         return created
     }
 
-    fun deviceName(): String = (Build.MODEL ?: "Android Phone").trim().ifBlank { "Android Phone" }.take(60)
+    fun deviceName(): String {
+        val custom = prefs.getString("device_name", null)?.trim()
+        if (!custom.isNullOrBlank()) return custom.take(60)
+        return (Build.MODEL ?: "Android Phone").trim().ifBlank { "Android Phone" }.take(60)
+    }
+
+    @Synchronized
+    fun setDeviceName(name: String): String {
+        val clean = name.trim().take(60)
+        if (clean.isEmpty()) {
+            prefs.edit().remove("device_name").apply()
+        } else {
+            prefs.edit().putString("device_name", clean).apply()
+        }
+        return deviceName()
+    }
 
     @Synchronized
     fun listPeers(): List<PairedPcPeer> {
