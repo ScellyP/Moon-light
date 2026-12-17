@@ -105,10 +105,11 @@ class LanSyncStore(context: Context) {
     }
 
     data class Baseline(
-        val audioHashes: Map<String, String>,
-        val playlistHashes: Map<String, String>,
-        val coverHashes: Map<String, String>,
-        val editKeys: Map<String, String>,
+        val audioHashes: Map<String, String> = emptyMap(),
+        val playlistHashes: Map<String, String> = emptyMap(),
+        val remotePlaylistHashes: Map<String, String> = emptyMap(),
+        val coverHashes: Map<String, String> = emptyMap(),
+        val editKeys: Map<String, String> = emptyMap(),
     )
 
     @Synchronized
@@ -128,47 +129,37 @@ class LanSyncStore(context: Context) {
         return Baseline(
             audioHashes = toMap("audio"),
             playlistHashes = toMap("playlists"),
+            remotePlaylistHashes = toMap("remotePlaylists"),
             coverHashes = toMap("covers"),
             editKeys = toMap("edits"),
         )
     }
 
     @Synchronized
-    fun saveBaseline(peerDeviceId: String, manifestJson: JSONObject) {
+    fun saveBaseline(
+        peerDeviceId: String,
+        manifestJson: JSONObject,
+        remoteManifestJson: JSONObject? = null,
+    ) {
         val root = loadBaselines()
-        val audio = JSONObject()
-        val aArr = manifestJson.optJSONArray("audioFiles") ?: JSONArray()
-        for (i in 0 until aArr.length()) {
-            val o = aArr.optJSONObject(i) ?: continue
-            audio.put(o.optString("ref"), o.optString("sha256"))
-        }
         val playlists = JSONObject()
         val pArr = manifestJson.optJSONArray("playlists") ?: JSONArray()
         for (i in 0 until pArr.length()) {
             val o = pArr.optJSONObject(i) ?: continue
             playlists.put(o.optString("id"), o.optString("sha256"))
         }
-        val covers = JSONObject()
-        val cArr = manifestJson.optJSONArray("playlistCovers") ?: JSONArray()
-        for (i in 0 until cArr.length()) {
-            val o = cArr.optJSONObject(i) ?: continue
-            covers.put(o.optString("fileName"), o.optString("sha256"))
-        }
-        val edits = JSONObject()
-        val eArr = manifestJson.optJSONArray("songEdits") ?: JSONArray()
-        for (i in 0 until eArr.length()) {
-            val o = eArr.optJSONObject(i) ?: continue
-            val sig = LanSyncRefs.sha256Hex("${o.optString("title")}\u0000${o.optString("artist")}\u0000${o.optString("album")}")
-            edits.put(o.optString("key"), sig)
+        val remotePlaylists = JSONObject()
+        val rpArr = remoteManifestJson?.optJSONArray("playlists") ?: JSONArray()
+        for (i in 0 until rpArr.length()) {
+            val o = rpArr.optJSONObject(i) ?: continue
+            remotePlaylists.put(o.optString("id"), o.optString("sha256"))
         }
         root.put(
             peerDeviceId,
             JSONObject()
                 .put("lastSyncAtMs", System.currentTimeMillis())
-                .put("audio", audio)
                 .put("playlists", playlists)
-                .put("covers", covers)
-                .put("edits", edits),
+                .put("remotePlaylists", remotePlaylists),
         )
         writeAtomic(baselineFile, root.toString())
     }

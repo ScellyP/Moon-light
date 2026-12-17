@@ -86,7 +86,7 @@ fun LanSyncSection() {
     val busy = phase == SyncPhase.PAIRING || phase == SyncPhase.PREVIEWING || phase == SyncPhase.SYNCING
 
     Text(
-        "Sync songs, playlists, covers, likes, recents, edits and podcasts over local Wi-Fi using pinned TLS.",
+        "Sync playlist JSON files (playlists/*.json) and playlist deletions over local Wi-Fi using pinned TLS.",
         color = tint.muted,
         fontSize = 13.sp,
         modifier = Modifier.padding(bottom = 10.dp),
@@ -122,8 +122,11 @@ fun LanSyncSection() {
     // Dry-run diff preview card
     LanSyncCoordinator.pendingPlan?.let { plan ->
         val s = plan.summary
-        val pullMb = String.format("%.1f MB", s.pullToPhoneBytes / (1024.0 * 1024.0))
-        val pushMb = String.format("%.1f MB", s.pushToPcBytes / (1024.0 * 1024.0))
+        val nothingToDo = s.playlistPullCount == 0 &&
+            s.playlistPushCount == 0 &&
+            s.playlistDeletePhoneCount == 0 &&
+            s.playlistDeletePcCount == 0 &&
+            LanSyncCoordinator.pendingConflicts.isEmpty()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -134,21 +137,20 @@ fun LanSyncSection() {
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text("Sync Preview — ${plan.peer.deviceName}", color = tint.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Text("• +${s.pullToPhoneCount} song(s) to Phone ($pullMb)", color = tint.text, fontSize = 13.sp)
-            Text("• +${s.pushToPcCount} song(s) to PC ($pushMb)", color = tint.text, fontSize = 13.sp)
-            if (s.trashOnPhoneCount > 0 || s.trashOnPcCount > 0) {
-                Text(
-                    "• Move to .sync-trash: ${s.trashOnPhoneCount} on Phone, ${s.trashOnPcCount} on PC",
-                    color = tint.muted,
-                    fontSize = 13.sp,
-                )
+            Text("Playlist Sync Preview — ${plan.peer.deviceName}", color = tint.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            if (nothingToDo) {
+                Text("• Playlists are already up to date.", color = tint.muted, fontSize = 13.sp)
+            } else {
+                Text("• Pull to Phone: ${s.playlistPullCount} playlist(s)", color = tint.text, fontSize = 13.sp)
+                Text("• Push to PC: ${s.playlistPushCount} playlist(s)", color = tint.text, fontSize = 13.sp)
+                if (s.playlistDeletePhoneCount > 0 || s.playlistDeletePcCount > 0) {
+                    Text(
+                        "• Deletions: ${s.playlistDeletePhoneCount} on Phone, ${s.playlistDeletePcCount} on PC",
+                        color = tint.muted,
+                        fontSize = 13.sp,
+                    )
+                }
             }
-            Text(
-                "• Playlists: ${s.playlistPullCount} pull, ${s.playlistPushCount} push • Likes ${s.likesMergedCount} • Recents ${s.recentsMergedCount} • Edits ${s.editsMergedCount}",
-                color = tint.muted,
-                fontSize = 13.sp,
-            )
 
             if (LanSyncCoordinator.pendingConflicts.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))

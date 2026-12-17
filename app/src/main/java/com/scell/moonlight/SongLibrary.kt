@@ -205,12 +205,13 @@ class SongLibrary(
      * Checks a playlist coming from the page (it is not trusted) and returns a clean copy,
      * or null when it is unusable. Unknown fields are dropped; every song ref must be safe.
      */
-    fun sanitize(raw: JSONObject): JSONObject? {
+    fun sanitize(raw: JSONObject, preserveUpdatedAt: Boolean = false): JSONObject? {
         val id = raw.optString("id")
         val name = raw.optString("name").trim().take(60)
         if (!validId(id) || name.isEmpty()) return null
         val source = raw.optString("source").let { if (it == "folder" || it == "curated") it else "user" }
         val now = nowIso()
+        val incomingUpdatedAt = raw.optString("updatedAt").takeIf { preserveUpdatedAt && it.isNotBlank() }
         val clean = JSONObject()
         clean.put("format", FORMAT)
         clean.put("version", VERSION)
@@ -227,7 +228,7 @@ class SongLibrary(
             if (legacy.has("curatedId")) put("curatedId", legacy.optString("curatedId").take(40))
         })
         clean.put("createdAt", raw.optString("createdAt").ifBlank { now })
-        clean.put("updatedAt", now)
+        clean.put("updatedAt", incomingUpdatedAt ?: now)
         val songs = JSONArray()
         val seen = HashSet<String>()
         val src = raw.optJSONArray("songs") ?: JSONArray()
@@ -353,8 +354,8 @@ class SongLibrary(
      * Returns true when the playlist is on disk afterwards in the form given (or already existed, if not overwriting).
      */
     @Synchronized
-    fun save(manifest: JSONObject, overwrite: Boolean): Boolean {
-        val clean = sanitize(manifest) ?: return false
+    fun save(manifest: JSONObject, overwrite: Boolean, preserveUpdatedAt: Boolean = false): Boolean {
+        val clean = sanitize(manifest, preserveUpdatedAt = preserveUpdatedAt) ?: return false
         val id = clean.getString("id")
         return try {
             playlistsDir.mkdirs()
