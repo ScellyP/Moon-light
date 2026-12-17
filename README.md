@@ -29,6 +29,10 @@ In **v2.00.00**, Moonlight moved from its original WebView/JavaScript UI to a **
 
 It is a **learning project**. I built it to learn how an Android app, native UI, background audio, media downloading, and CI/CD fit together. AI helped a lot along the way; exactly how, and which parts I wrote myself, is described in the [AI disclosure](#-ai-disclosure).
 
+> 💻 **Companion Desktop App — [Moonlight for Windows](https://github.com/ScellyP/Moon-light-Windows)**
+> Sync your playlists and missing songs automatically over Wi-Fi with the PC app in **Settings → Phone Sync**.
+> ⚠️ *Note: The Windows version is still in **testing** and might have bugs.*
+
 ## Table of contents
 
 - [Installation](#-installation)
@@ -52,7 +56,8 @@ It is a **learning project**. I built it to learn how an Android app, native UI,
 
 ## 📦 Installation
 
-1. Go to [**Releases**](https://github.com/ScellyP/Moon-light/releases) and download `moonlight-vX.Y.Z.apk`.
+1. Go to [**Releases**](https://github.com/ScellyP/Moon-light/releases) and download `moonlight-vX.Y.Z.apk` (standard app, without downloading tools).
+   > Want to download songs, chapters, podcasts, or Spotify playlists offline? Either tap **Download Downloader** inside **Settings → Downloads** after installing, or download `moonlight-downloader-vX.Y.Z.apk` directly from the same release.
    > Builds from the **Actions** tab or `Testing` pre-releases are work-in-progress. Use Releases unless you want to test.
 2. Install it and allow **All files access** (Android 11+) and **notifications** (Android 13+) when asked.
 3. Put your music in `Novel/Audio` (or `Moonlight/Songs`), open the app, and tap **Scan the sky** on Home if nothing shows up.
@@ -109,8 +114,9 @@ It is a **learning project**. I built it to learn how an Android app, native UI,
 - **Moon theme** with star pattern, twinkling stars, occasional comets, and a **live moon-phase badge**.
 - **Customisable dock order**, plus an option to hide the Download tab and open it from Settings.
 
-### Settings & updates
-- Full-screen **Settings** hub (`Content and display`, `Colours`, `Playback`, `Downloads`, `YouTube Music`, `Podcasts`, `Import from Spotify`, `Open a playlist file`, `Library`, `About and updates`).
+### Settings, Phone Sync & updates
+- **Phone Sync (Android ↔ Windows)**: connect once to **[Moonlight for Windows](https://github.com/ScellyP/Moon-light-Windows)** via QR or 6-digit code in **Settings → Phone Sync** to automatically keep playlists and missing playlist songs in sync over Wi-Fi *(Windows version is still in testing and might have bugs)*.
+- Full-screen **Settings** hub (`Content and display`, `Colours`, `Playback`, `Downloads`, `YouTube Music`, `Podcasts`, `Import from Spotify`, `Open a playlist file`, `Library`, `Phone Sync`, `About and updates`).
 - **In-app & background updates**: checks `ScellyP/Moon-light` GitHub Releases on launch and roughly every 6 hours (`UpdateJobService`), verifies APK size and SHA-256 checksum, and opens Android's installer when ready.
 
 ---
@@ -290,19 +296,23 @@ This project was built **with AI assistance**. It is a learning project, and her
 
 ## 🙏 Credits
 
-Moonlight stands on other people's work. Each project keeps its own licence.
+Moonlight stands on other people's open-source work. Each project keeps its own licence.
 
 **Playback, UI, and Android**
 - [Jetpack Compose](https://developer.android.com/compose) and Material 3 for the native UI
 - [Media3 / ExoPlayer and Media3 Session](https://developer.android.com/media/media3) for playback, the media notification, and lock-screen controls
 - [AndroidX](https://developer.android.com/jetpack/androidx) (Activity, Core, Core SplashScreen, DocumentFile, Lifecycle, Navigation)
 
-**Song downloads**
+**Device pairing**
+- [ZXing](https://github.com/zxing/zxing) and [`zxing-android-embedded`](https://github.com/journeyapps/zxing-android-embedded) for QR code scanning in Phone Sync
+
+**Optional Downloader extension** *(only bundled in `moonlight-downloader-*.apk` when installed from Settings → Downloads)*
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp), kept on the [nightly builds](https://github.com/yt-dlp/yt-dlp-nightly-builds) because sites change faster than stable releases
 - [youtubedl-android](https://github.com/JunkFood02/youtubedl-android) by JunkFood02, and the [original project](https://github.com/yausername/youtubedl-android) by yausername, which bundle Python and [FFmpeg](https://ffmpeg.org)
 
-**UI reference**
-- Spotui, an open-source Jetpack Compose Spotify-style player (GPL-3.0), used only as a reference for how the native UI should look and feel. No Spotui code or assets are included.
+**Companion desktop app & UI reference**
+- [Moonlight for Windows](https://github.com/ScellyP/Moon-light-Windows) for optional Wi-Fi playlist & missing-song syncing *(still in testing; may have bugs)*
+- [Spotui](https://github.com/topics/spotui), an open-source Jetpack Compose Spotify-style player (GPL-3.0), used only as a reference for how the native UI should look and feel. No Spotui code or assets are included.
 
 ---
 

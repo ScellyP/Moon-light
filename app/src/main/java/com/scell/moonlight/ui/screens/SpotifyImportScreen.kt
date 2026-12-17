@@ -61,6 +61,9 @@ fun SpotifyImportScreen(onBack: () -> Unit) {
             Text("Import from Spotify", color = tint.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = LocalBottomChromeHeight.current + 16.dp)) {
+            if (!com.scell.moonlight.player.AppSettings.hasDownloader) {
+                item { DownloaderExtensionCard() }
+            } else {
             item {
                 Text("In Spotify, share a public playlist or album and copy its link, then paste it here.", color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -97,6 +100,7 @@ fun SpotifyImportScreen(onBack: () -> Unit) {
                         if (s.artist.isNotEmpty()) Text(s.artist, color = tint.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+            }
             }
         }
     }

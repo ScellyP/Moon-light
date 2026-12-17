@@ -97,6 +97,19 @@ android {
         }
     }
 
+    flavorDimensions "edition"
+    productFlavors {
+        lite {
+            dimension "edition"
+            isDefault = true
+            buildConfigField "boolean", "HAS_DOWNLOADER", "false"
+        }
+        full {
+            dimension "edition"
+            buildConfigField "boolean", "HAS_DOWNLOADER", "true"
+        }
+    }
+
     buildFeatures {
         buildConfig true
         compose true
@@ -163,10 +176,10 @@ dependencies {
     // LAN Sync: scan the pairing QR code shown on Moonlight PC (bundled ZXing decoder, no Google Play services needed).
     implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
 
-    // "Download songs": yt-dlp (+ Python, + ffmpeg for mp3 conversion and cover art) bundled in the
-    // app, run by SongDownloader.kt. Both modules must have the same version. 0.17.4 is pinned like
-    // media3 above: its AARs need only compileSdk 34 and minSdk 24, which is what this project has.
-    // yt-dlp itself is updated from inside the app when a download fails (see SongDownloader.kt).
-    implementation 'io.github.junkfood02.youtubedl-android:library:0.18.1'
-    implementation 'io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1'
+    // Optional Downloader extension ("full" flavor only): yt-dlp (+ Python, + ffmpeg for mp3 conversion
+    // and cover art) bundled in the app, run by full/SongDownloader.kt. Both modules must have the same
+    // version. The default "lite" edition leaves these out completely and offers an in-app extension upgrade
+    // under Settings -> Downloads.
+    fullImplementation 'io.github.junkfood02.youtubedl-android:library:0.18.1'
+    fullImplementation 'io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1'
 }

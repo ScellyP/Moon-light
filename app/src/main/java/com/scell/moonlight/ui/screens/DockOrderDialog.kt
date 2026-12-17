@@ -36,8 +36,12 @@ import com.scell.moonlight.ui.theme.LocalTint
 @Composable
 fun DockOrderDialog(onClose: () -> Unit) {
     val tint = LocalTint.current
-    // Every button is listed here, including Download when it is switched off.
-    val items = remember { mutableStateListOf<Routes>().also { l -> val order = AppSettings.dockOrder; l.addAll(Routes.defaultTabs.sortedBy { t -> order.indexOf(t.route).let { if (it < 0) 99 else it } }) } }
+    val hasDownloader = AppSettings.hasDownloader
+    val availableTabs = remember(hasDownloader) {
+        if (hasDownloader) Routes.defaultTabs else Routes.defaultTabs.filter { it != Routes.Download }
+    }
+    // Every available button is listed here, including Download when it is switched off.
+    val items = remember { mutableStateListOf<Routes>().also { l -> val order = AppSettings.dockOrder; l.addAll(availableTabs.sortedBy { t -> order.indexOf(t.route).let { if (it < 0) 99 else it } }) } }
     var showDownload by remember { mutableStateOf(AppSettings.downloadInDock) }
     val list = rememberLazyListState()
     val drag = rememberDragReorder(list) { from, to -> items.add(to, items.removeAt(from)) }
@@ -46,7 +50,11 @@ fun DockOrderDialog(onClose: () -> Unit) {
         title = { Text("Dock order") },
         text = {
             androidx.compose.foundation.layout.Column {
-            Text("Switch Download off to take it out of the dock. You can still open it from Settings.", color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
+            if (hasDownloader) {
+                Text("Switch Download off to take it out of the dock. You can still open it from Settings.", color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
+            } else {
+                Text("Drag the handle on the right to reorder the bottom navigation bar.", color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
+            }
             LazyColumn(Modifier.fillMaxWidth().height(56.dp * items.size), state = list) {
                 itemsIndexed(items, key = { _, r -> r.route }) { i, r ->
                     Row(

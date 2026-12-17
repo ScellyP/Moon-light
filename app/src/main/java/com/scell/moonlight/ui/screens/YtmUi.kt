@@ -119,7 +119,7 @@ private fun TrackLine(
 /** The "@" search: artists and songs found on YouTube Music. */
 fun LazyListScope.ytmSearch(
     state: YtmState, term: String, tint: Tint,
-    onArtist: (YtMusicBrowse.Artist) -> Unit, onDownload: (YtMusicBrowse.Track) -> Unit,
+    onArtist: (YtMusicBrowse.Artist) -> Unit, onDownload: ((YtMusicBrowse.Track) -> Unit)?,
     onDidYouMean: (String) -> Unit, onRetry: () -> Unit, onOpenClassic: () -> Unit,
 ) {
     when (state) {
@@ -162,7 +162,9 @@ fun LazyListScope.ytmSearch(
                 itemsIndexed(data.tracks, key = { i, t -> "ytm-tr-$i-" + t.videoId }) { i, t ->
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     TrackLine(
-                        t, null, onClick = { com.scell.moonlight.player.YtStream.play(data.tracks, i) }, onDownload = { onDownload(t) },
+                        t, null,
+                        onClick = { com.scell.moonlight.player.YtStream.play(data.tracks, i) },
+                        onDownload = onDownload?.let { cb -> { cb(t) } },
                         onQueue = {
                             val added = com.scell.moonlight.player.YtStream.addNext(t)
                             android.widget.Toast.makeText(ctx, if (added) "Added to queue" else "This song is playing now", android.widget.Toast.LENGTH_SHORT).show()
@@ -237,8 +239,17 @@ fun LazyListScope.ytmArtist(
             loadMore(b, tint, "Load more")
         }
         else -> {
-            itemsIndexed(b.tracks, key = { i, t -> "ytm-t-$i-" + t.videoId }) { _, t ->
-                TrackLine(t, t.videoId in b.selected, onClick = { b.toggle(t.videoId) }, onDownload = null)
+            val canDownload = com.scell.moonlight.player.AppSettings.hasDownloader
+            itemsIndexed(b.tracks, key = { i, t -> "ytm-t-$i-" + t.videoId }) { idx, t ->
+                TrackLine(
+                    t,
+                    if (canDownload) t.videoId in b.selected else null,
+                    onClick = {
+                        if (canDownload) b.toggle(t.videoId)
+                        else com.scell.moonlight.player.YtStream.play(b.tracks, idx)
+                    },
+                    onDownload = null,
+                )
             }
             loadMore(b, tint, "Load more songs")
         }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -108,18 +109,18 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
         ) {
             when (page) {
                 null -> {
-                    if (!AppSettings.downloadInDock) MenuRow(MoonIcons.Download, "Download songs", "Paste a link, search and downloads", onOpenDownloads)
+                    if (AppSettings.hasDownloader && !AppSettings.downloadInDock) MenuRow(MoonIcons.Download, "Download songs", "Paste a link, search and downloads", onOpenDownloads)
                     MenuRow(MoonIcons.Settings, "Content and display", "Your name • Sky effects • Light theme") { page = "Content and display" }
                     MenuRow(MoonIcons.MoonMusic, "Colours", "Cover colours • Accent colour") { page = "Colours" }
                     MenuRow(MoonIcons.Headphones, "Playback", "Crossfade • Volume • Bluetooth") { page = "Playback" }
-                    MenuRow(MoonIcons.Download, "Downloads", "Background downloads") { page = "Downloads" }
+                    MenuRow(MoonIcons.Download, "Downloads", if (AppSettings.hasDownloader) "Downloader extension • Background downloads" else "Install Downloader extension") { page = "Downloads" }
                     MenuRow(MoonIcons.Queue, "YouTube Music", "Sign in • Sync") { page = "YouTube Music" }
                     MenuRow(MoonIcons.Headphones, "Podcasts", "Channels • Downloads • Notifications") { page = "Podcasts" }
-                    MenuRow(MoonIcons.Download, "Import from Spotify", "Bring a public playlist or album here", onOpenSpotify)
+                    if (AppSettings.hasDownloader) MenuRow(MoonIcons.Download, "Import from Spotify", "Bring a public playlist or album here", onOpenSpotify)
                     MenuRow(MoonIcons.PlaylistAdd, "Open a playlist file", ".moonlight file or copied text") { chooseFile = true }
                     MenuRow(MoonIcons.PlaylistAdd, "Library", "Playlist covers • Duplicates • Backup") { page = "Library" }
                     MenuRow(MoonIcons.Refresh, "Phone Sync", "Auto-sync playlists and songs with your PC") { page = "Phone Sync" }
-                    MenuRow(MoonIcons.Refresh, "About and updates", "Version • App updates") { page = "About and updates" }
+                    MenuRow(MoonIcons.Refresh, "About and updates", "Version • App updates • Credits") { page = "About and updates" }
                 }
                 "Content and display" -> {
                 NameRow()
@@ -212,16 +213,26 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
                 ChoiceRow("Its name and artist as text", AppSettings.shareMode == "name") { AppSettings.changeShareMode("name") }
                 }
                 "Downloads" -> {
-                SwitchRow(
-                    "Background downloads",
-                    "Keep downloading when you switch to another app. Android will ask for notification permission the first time.",
-                    AppSettings.backgroundDownloads,
-                ) { AppSettings.changeBackgroundDownloads(context, it) }
-                SwitchRow(
-                    "Keep the full audio of chapter videos",
-                    "A video with chapters becomes a playlist of songs. With this on, the whole video's audio is also kept (about 1 MB per minute), so a chapter song can be trimmed outside its own chapter. Applies to videos downloaded from now on.",
-                    AppSettings.keepChapterSource,
-                ) { AppSettings.changeKeepChapterSource(it) }
+                SectionTitle("Downloader extension")
+                DownloaderExtensionCard()
+                if (AppSettings.hasDownloader) {
+                    SwitchRow(
+                        "Keep Downloader on future updates",
+                        "Automatically download the Downloader edition whenever you update Moonlight.",
+                        AppSettings.preferDownloaderEdition,
+                    ) { AppSettings.changePreferDownloaderEdition(it) }
+                    SectionTitle("Download behaviour")
+                    SwitchRow(
+                        "Background downloads",
+                        "Keep downloading when you switch to another app. Android will ask for notification permission the first time.",
+                        AppSettings.backgroundDownloads,
+                    ) { AppSettings.changeBackgroundDownloads(context, it) }
+                    SwitchRow(
+                        "Keep the full audio of chapter videos",
+                        "A video with chapters becomes a playlist of songs. With this on, the whole video's audio is also kept (about 1 MB per minute), so a chapter song can be trimmed outside its own chapter. Applies to videos downloaded from now on.",
+                        AppSettings.keepChapterSource,
+                    ) { AppSettings.changeKeepChapterSource(it) }
+                }
                 }
                 "YouTube Music" -> {
                 val signedIn = YtAccount.isSignedIn
@@ -279,6 +290,13 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
                     color = tint.text, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp),
                 )
                 if (version.isNotEmpty()) Text("Version $version", color = tint.muted, fontSize = 13.sp)
+                Text(
+                    if (AppSettings.hasDownloader) "Edition: Downloader included" else "Edition: Standard (no downloader)",
+                    color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp),
+                )
+                var showCredits by remember { mutableStateOf(false) }
+                TextButton("Credits", tint.accent) { showCredits = true }
+                if (showCredits) CreditsDialog { showCredits = false }
                 }
             }
             Spacer(Modifier.height(24.dp))      // no dock on this page, so only a little room at the end
@@ -359,6 +377,110 @@ private fun TextButton(label: String, color: Color, onClick: () -> Unit) {
         label, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 12.dp),
     )
+}
+
+@Composable
+internal fun DownloaderExtensionCard() {
+    val tint = LocalTint.current
+    val upStatus = com.scell.moonlight.player.AppUpdate.status
+    val isExtFlow = com.scell.moonlight.player.AppUpdate.extensionDownloadActive
+    val busy = isExtFlow && (upStatus == com.scell.moonlight.player.AppUpdate.Status.CHECKING ||
+        upStatus == com.scell.moonlight.player.AppUpdate.Status.DOWNLOADING ||
+        upStatus == com.scell.moonlight.player.AppUpdate.Status.INSTALLING)
+
+    if (AppSettings.hasDownloader) {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(14.dp))
+                .background(tint.text.copy(alpha = 0.08f)).padding(14.dp),
+        ) {
+            Text("Downloader extension is installed", color = tint.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Song downloads, Spotify playlist importing, chapter downloads, and offline podcast saving are active. This version bundles yt-dlp and FFmpeg.",
+                color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        return
+    }
+
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(14.dp))
+            .background(tint.text.copy(alpha = 0.08f)).padding(14.dp),
+    ) {
+        Text("Downloader not installed", color = tint.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "By default, Moonlight does not include downloading tools so the app stays small and simple. " +
+                "Download the Downloader extension to save songs, chapters, podcasts, and Spotify playlists offline. " +
+                "Future app updates will keep the Downloader included automatically.",
+            color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp),
+        )
+        if (busy) {
+            if (upStatus == com.scell.moonlight.player.AppUpdate.Status.DOWNLOADING) {
+                val frac = (com.scell.moonlight.player.AppUpdate.percent / 100f).coerceIn(0f, 1f)
+                Box(
+                    Modifier.fillMaxWidth().padding(top = 12.dp).height(6.dp).clip(CircleShape)
+                        .background(tint.text.copy(alpha = 0.14f)),
+                ) {
+                    Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(tint.accent))
+                }
+            }
+            Text(
+                com.scell.moonlight.player.AppUpdate.message.ifEmpty { "Working..." },
+                color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),
+            )
+        } else if (isExtFlow && (upStatus == com.scell.moonlight.player.AppUpdate.Status.READY ||
+                upStatus == com.scell.moonlight.player.AppUpdate.Status.NEED_PERMISSION)
+        ) {
+            Text(
+                com.scell.moonlight.player.AppUpdate.message.ifEmpty { "Extension ready to install." },
+                color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),
+            )
+            TextButton("Install Downloader extension", tint.accent) { com.scell.moonlight.player.AppUpdate.install() }
+        } else {
+            if (com.scell.moonlight.player.AppUpdate.message.isNotEmpty()) {
+                Text(com.scell.moonlight.player.AppUpdate.message, color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+            TextButton("Download Downloader", tint.accent) { com.scell.moonlight.player.AppUpdate.installDownloaderExtension() }
+        }
+    }
+}
+
+@Composable
+private fun CreditsDialog(onClose: () -> Unit) {
+    val tint = LocalTint.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Credits", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Moonlight is built with these open-source projects:",
+                    color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp),
+                )
+                CreditLine("Jetpack Compose & Material 3", "Native Android UI toolkit")
+                CreditLine("Media3 / ExoPlayer & Session", "Audio playback, notifications, and lock-screen controls")
+                CreditLine("AndroidX", "Activity, Core, SplashScreen, DocumentFile, Lifecycle, and Navigation")
+                CreditLine("ZXing & zxing-android-embedded", "QR code scanning for phone-to-PC pairing")
+                CreditLine(
+                    "yt-dlp, youtubedl-android & FFmpeg",
+                    "Optional Downloader extension (only bundled when you install the Downloader edition); youtubedl-android by JunkFood02 and originally by yausername",
+                )
+                CreditLine("Spotui (GPL-3.0)", "Visual UI reference only; no Spotui code or assets are included")
+                CreditLine("Moonlight for Windows", "Companion PC desktop app (in testing; github.com/ScellyP/Moon-light-Windows)")
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onClose) { Text("Close") }
+        },
+    )
+}
+
+@Composable
+private fun CreditLine(name: String, detail: String) {
+    val tint = LocalTint.current
+    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        Text(name, color = tint.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(detail, color = tint.muted, fontSize = 12.sp)
+    }
 }
 
 @Composable

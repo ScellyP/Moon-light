@@ -69,7 +69,7 @@ class UpdateJobService : JobService() {
 
         private fun check(context: Context) {
             if (AppUpdate.repo.isEmpty()) return
-            val found = AppUpdate.fetchLatestUpdate() as? AppUpdate.FetchResult.Found ?: return
+            val found = AppUpdate.fetchLatestUpdate(context) as? AppUpdate.FetchResult.Found ?: return
             val release = found.release
             val prefs = context.getSharedPreferences("app_update", Context.MODE_PRIVATE)
             if (prefs.getString("notifiedTag", "") == release.tag) return   // said once already

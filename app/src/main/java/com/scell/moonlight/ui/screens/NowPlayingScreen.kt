@@ -243,7 +243,7 @@ fun NowPlayingScreen(onBack: () -> Unit) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // A streamed song gets Download here; the sleep timer is hidden while streaming.
-                if (track != null && com.scell.moonlight.player.YtStream.isOnline(track.id)) IconTap(MoonIcons.Download, "Download", tint.text) {
+                if (com.scell.moonlight.player.AppSettings.hasDownloader && track != null && com.scell.moonlight.player.YtStream.isOnline(track.id)) IconTap(MoonIcons.Download, "Download", tint.text) {
                     val t = com.scell.moonlight.YtMusicBrowse.Track(
                         track.title, track.artist, track.album.ifBlank { null }, null,
                         com.scell.moonlight.player.YtStream.videoIdOf(track.id), com.scell.moonlight.player.YtStream.coverUrl(track.id),

@@ -65,6 +65,8 @@ object AppUpdate {
         private set
     var auto by mutableStateOf(true)
         private set
+    var extensionDownloadActive by mutableStateOf(false)
+        private set
 
     internal val isTesting: Boolean get() = BuildConfig.BUILD_VARIANT == "testing"
     internal val appLabel: String get() = if (isTesting) "Moonlight Testing" else "Moonlight"
@@ -75,7 +77,19 @@ object AppUpdate {
     private const val LEGACY_PREFS = "updater"
     private const val CHECK_EVERY_MS = 6L * 60 * 60 * 1000
     private val VERSION_RE = Regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)")
-    private val filePrefix: String get() = if (isTesting) "moonlight-testing-" else "moonlight-"
+    private fun filePrefixFor(downloader: Boolean): String = when {
+        isTesting && downloader -> "moonlight-testing-downloader-"
+        isTesting -> "moonlight-testing-"
+        downloader -> "moonlight-downloader-"
+        else -> "moonlight-"
+    }
+    internal fun prefersDownloader(context: Context?): Boolean {
+        if (context != null) {
+            val sp = context.applicationContext.getSharedPreferences("moonlight_settings", Context.MODE_PRIVATE)
+            if (sp.contains("preferDownloaderEdition")) return sp.getBoolean("preferDownloaderEdition", BuildConfig.HAS_DOWNLOADER)
+        }
+        return AppSettings.preferDownloaderEdition || BuildConfig.HAS_DOWNLOADER
+    }
 
     private val main = Handler(Looper.getMainLooper())
     private var activity: ComponentActivity? = null
@@ -105,6 +119,7 @@ object AppUpdate {
                 }
                 PackageInstaller.STATUS_SUCCESS -> {
                     working = false
+                    extensionDownloadActive = false
                     set(Status.UP_TO_DATE, "")
                 }
                 PackageInstaller.STATUS_FAILURE_ABORTED -> {
@@ -176,7 +191,7 @@ object AppUpdate {
         Thread {
             var downloadNext = false
             try {
-                when (val result = fetchLatestUpdate()) {
+                when (val result = fetchLatestUpdate(a)) {
                     is FetchResult.Error -> {
                         if (result.code == 404) prefs(a).edit().putLong("lastCheck", System.currentTimeMillis()).apply()
                         quiet(manual, result.message)
@@ -220,7 +235,61 @@ object AppUpdate {
         }.start()
     }
 
-    fun download() {
+    /**
+     * Fetches the Downloader edition APK (including for the currently installed version), downloads it,
+     * remembers `preferDownloaderEdition = true` for all future updates, and opens Android's installer.
+     */
+    fun installDownloaderExtension() {
+        val a = activity ?: return
+        if (working) return
+        if (repo.isEmpty()) {
+            fail("This build was not made with an update source.")
+            return
+        }
+        extensionDownloadActive = true
+        working = true
+        set(Status.CHECKING, "Finding Downloader extension...")
+        Thread {
+            var downloadNext = false
+            var installNow = false
+            try {
+                when (val result = fetchLatestUpdate(a, wantDownloader = true, allowSameVersion = true)) {
+                    is FetchResult.Error -> {
+                        extensionDownloadActive = false
+                        fail(result.message)
+                    }
+                    is FetchResult.UpToDate -> {
+                        extensionDownloadActive = false
+                        fail("Could not find Downloader extension release.")
+                    }
+                    is FetchResult.Found -> {
+                        val rel = result.release
+                        newVersion = rel.displayVersion
+                        apkUrl = rel.url
+                        apkName = rel.fileName
+                        apkSize = rel.size
+                        apkSha256 = rel.sha256
+                        if (readyFile(a) != null) {
+                            main.post { AppSettings.changePreferDownloaderEdition(true) }
+                            set(Status.READY, "Downloader extension (${rel.displayVersion}) ready to install.")
+                            installNow = true
+                        } else {
+                            downloadNext = true
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                extensionDownloadActive = false
+                fail("Could not reach GitHub.")
+            } finally {
+                working = false
+            }
+            if (installNow) main.post { install() }
+            else if (downloadNext) download(autoInstall = true, markDownloaderPreferred = true)
+        }.start()
+    }
+
+    fun download(autoInstall: Boolean = false, markDownloaderPreferred: Boolean = false) {
         val a = activity ?: return
         val url = apkUrl
         val name = apkName
@@ -230,6 +299,7 @@ object AppUpdate {
         set(Status.DOWNLOADING, "Downloading... 0%")
         val part = File(dir(a), "$name.part")
         Thread {
+            var readyToInstall = false
             try {
                 dir(a).mkdirs()
                 dir(a).listFiles()?.forEach { if (it.name.endsWith(".part")) it.delete() }
@@ -237,6 +307,7 @@ object AppUpdate {
                 conn.readTimeout = 30000
                 if (conn.responseCode != 200) {
                     conn.disconnect()
+                    extensionDownloadActive = false
                     fail("The download failed (${conn.responseCode}).")
                     return@Thread
                 }
@@ -267,28 +338,37 @@ object AppUpdate {
                 conn.disconnect()
                 if (apkSize > 0 && written != apkSize) {
                     part.delete()
+                    extensionDownloadActive = false
                     fail("The download was cut short. Try again.")
                     return@Thread
                 }
                 val expected = apkSha256
                 if (expected != null && sha.digest().joinToString("") { "%02x".format(it) } != expected) {
                     part.delete()
+                    extensionDownloadActive = false
                     fail("The downloaded file did not match GitHub's checksum.")
                     return@Thread
                 }
                 val done = File(dir(a), name)
                 done.delete()
                 if (!part.renameTo(done)) {
+                    extensionDownloadActive = false
                     fail("The downloaded file could not be saved.")
                     return@Thread
                 }
+                if (markDownloaderPreferred) {
+                    main.post { AppSettings.changePreferDownloaderEdition(true) }
+                }
                 set(Status.READY, "$newVersion is ready to install.")
+                readyToInstall = autoInstall
             } catch (e: Exception) {
                 part.delete()
+                extensionDownloadActive = false
                 fail("The download failed. Check the connection and try again.")
             } finally {
                 working = false
             }
+            if (readyToInstall) main.post { install() }
         }.start()
     }
 
@@ -343,7 +423,12 @@ object AppUpdate {
 
     // ---- shared GitHub release lookup -------------------------------------------------------------
 
-    internal fun fetchLatestUpdate(): FetchResult {
+    internal fun fetchLatestUpdate(
+        context: Context? = null,
+        wantDownloader: Boolean? = null,
+        allowSameVersion: Boolean = false,
+    ): FetchResult {
+        val downloadFull = wantDownloader ?: prefersDownloader(context)
         val url = if (isTesting) {
             "https://api.github.com/repos/$repo/releases?per_page=20"
         } else {
@@ -392,21 +477,29 @@ object AppUpdate {
 
         val tagVersion = if (isTesting) tag.removePrefix("testing-").replace(Regex("-\\d+$"), "") else tag
         val tagRun = if (isTesting) tag.substringAfterLast('-', "").toIntOrNull() ?: 0 else 0
-        if (!isUpdateNewer(tagVersion, tagRun)) return FetchResult.UpToDate
+        if (!allowSameVersion && !isUpdateNewer(tagVersion, tagRun)) return FetchResult.UpToDate
+        if (allowSameVersion && isVersionOlder(tagVersion, tagRun)) {
+            return FetchResult.Error(0, "Only an older release ($tagVersion) is published right now.")
+        }
 
         val assets = release.optJSONArray("assets")
-        var apk: JSONObject? = null
+        val apkAssets = ArrayList<JSONObject>()
         if (assets != null) {
             for (i in 0 until assets.length()) {
                 val a = assets.optJSONObject(i) ?: continue
-                if (a.optString("name", "").endsWith(".apk", ignoreCase = true)) {
-                    apk = a
-                    break
-                }
+                if (a.optString("name", "").endsWith(".apk", ignoreCase = true)) apkAssets.add(a)
             }
         }
+        val apk = if (downloadFull) {
+            apkAssets.firstOrNull { it.optString("name", "").contains("downloader", ignoreCase = true) }
+                ?: if (allowSameVersion || apkAssets.size > 1) null else apkAssets.firstOrNull()
+        } else {
+            apkAssets.firstOrNull { !it.optString("name", "").contains("downloader", ignoreCase = true) }
+                ?: apkAssets.firstOrNull()
+        }
         if (apk == null) {
-            return FetchResult.Error(0, "The newest release ($tag) has no APK attached yet. Try again in a few minutes.")
+            val missingWhat = if (downloadFull) "Downloader extension APK" else "APK"
+            return FetchResult.Error(0, "The newest release ($tag) has no $missingWhat attached yet. Try again in a few minutes.")
         }
 
         val display = when {
@@ -421,7 +514,7 @@ object AppUpdate {
                 tag = tag,
                 displayVersion = display,
                 url = apk.optString("browser_download_url", ""),
-                fileName = filePrefix + tag.removePrefix("testing-") + ".apk",
+                fileName = filePrefixFor(downloadFull) + tag.removePrefix("testing-") + ".apk",
                 size = apk.optLong("size", 0L),
                 sha256 = sha256,
             ),
@@ -453,6 +546,16 @@ object AppUpdate {
                 (tagVersion == BuildConfig.APP_VERSION && tagRun > BuildConfig.VERSION_CODE)
         } else {
             tagRun > BuildConfig.VERSION_CODE
+        }
+    }
+
+    private fun isVersionOlder(tagVersion: String, tagRun: Int): Boolean {
+        if (!isTesting) return isNewer(BuildConfig.APP_VERSION, tagVersion)
+        return if (parseVersion(tagVersion) != null) {
+            isNewer(BuildConfig.APP_VERSION, tagVersion) ||
+                (tagVersion == BuildConfig.APP_VERSION && tagRun < BuildConfig.VERSION_CODE)
+        } else {
+            tagRun < BuildConfig.VERSION_CODE
         }
     }
 
@@ -501,7 +604,12 @@ object AppUpdate {
                     f.delete()
                     return@forEach
                 }
-                val stem = f.name.removePrefix(filePrefix).removeSuffix(".apk")
+                val stem = f.name
+                    .removePrefix("moonlight-testing-downloader-")
+                    .removePrefix("moonlight-testing-")
+                    .removePrefix("moonlight-downloader-")
+                    .removePrefix("moonlight-")
+                    .removeSuffix(".apk")
                 val ver = if (isTesting) stem.replace(Regex("-\\d+$"), "") else stem
                 val run = if (isTesting) stem.substringAfterLast('-', "").toIntOrNull() ?: 0 else 0
                 if (!isUpdateNewer(ver, run)) f.delete()

@@ -218,7 +218,8 @@ fun SearchScreen(onOpenList: (String?) -> Unit, vm: PlayerViewModel = activityVi
         }
 
         val page = artist
-        val showBar = page != null && !page.loading && page.tracks.isNotEmpty() && page.expired == null && page.error == null
+        val hasDownloader = com.scell.moonlight.player.AppSettings.hasDownloader
+        val showBar = hasDownloader && page != null && !page.loading && page.tracks.isNotEmpty() && page.expired == null && page.error == null
         LazyColumn(
             Modifier.weight(1f),
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = if (showBar) 8.dp else LocalBottomChromeHeight.current + 16.dp),
@@ -229,12 +230,17 @@ fun SearchScreen(onOpenList: (String?) -> Unit, vm: PlayerViewModel = activityVi
                 online && ytmTerm.isNotEmpty() -> ytmSearch(
                     ytm, ytmTerm, tint,
                     onArtist = { a -> ArtistBrowse(a, context, scope).also { it.start(); artist = it } },
-                    onDownload = { t -> download(listOf(t), t.artist.takeIf { it.isNotEmpty() && it != "Unknown" } ?: "Songs") },
+                    onDownload = if (hasDownloader) ({ t -> download(listOf(t), t.artist.takeIf { it.isNotEmpty() && it != "Unknown" } ?: "Songs") }) else null,
                     onDidYouMean = { query = "@$it" },
                     onRetry = { ytmCache.remove(ytmTerm.lowercase()); ytmRetry++ },
                     onOpenClassic = { openClassic() },
                 )
-                online -> statusNote("ytm-hint", "Search YouTube Music", "Type an artist or song name after the @ to find it online and download it.")
+                online -> statusNote(
+                    "ytm-hint",
+                    "Search YouTube Music",
+                    if (hasDownloader) "Type an artist or song name after the @ to find it online and download it."
+                    else "Type an artist or song name after the @ to search and stream online.",
+                )
                 found != null -> results(found, filter, q, tint, state.currentTrack?.id, tracks.isEmpty() && scanning,
                     onFilter = { filter = it }, onPlay = { list, t -> play(list, t) }, onMore = { sheetTrack = it },
                     onQueue = { toast(context, it) }, onList = ::openList, onArtist = ::openArtist,

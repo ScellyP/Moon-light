@@ -84,20 +84,24 @@ fun PodcastChannelScreen(channelId: String, onBack: () -> Unit) {
                         if (c.shown.isEmpty()) Text("Nothing new to listen to.", color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
                         c.shown.forEach { ep ->
                             val playable = ep.state == "done" && ep.path.isNotEmpty()
+                            val hasDownloader = com.scell.moonlight.player.AppSettings.hasDownloader
                             val status = when (ep.state) {
                                 "done" -> if (ep.positionSec > 0) "Continue at ${ep.positionSec / 60}:${"%02d".format(ep.positionSec % 60)}" else "Downloaded"
                                 "queued" -> "Waiting to download"
                                 "downloading" -> "Downloading..."
                                 "failed" -> "Failed: " + ep.message.ifEmpty { "tap to try again" }
-                                else -> "Tap to download"
+                                else -> if (hasDownloader) "Tap to download" else "Downloader extension required"
                             }
+                            val ctx = androidx.compose.ui.platform.LocalContext.current
                             androidx.compose.runtime.key(ep.videoId) {
                             EpisodeSwipe(c.id, ep) {
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                                     .clickable(role = Role.Button) {
                                         if (playable) PodcastHub.play(c.name, ep)
-                                        else if (ep.state != "queued" && ep.state != "downloading") PodcastHub.download(c.id, ep.videoId)
+                                        else if (!hasDownloader) {
+                                            android.widget.Toast.makeText(ctx, "Install the Downloader extension in Settings → Downloads", android.widget.Toast.LENGTH_SHORT).show()
+                                        } else if (ep.state != "queued" && ep.state != "downloading") PodcastHub.download(c.id, ep.videoId)
                                     }.padding(vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -251,7 +255,8 @@ fun PodcastChannelRow(c: PodcastHub.Channel, trailing: @Composable () -> Unit = 
 @Composable
 private fun EpisodeSwipe(channelId: String, ep: PodcastHub.Episode, content: @Composable () -> Unit) {
     val tint = LocalTint.current
-    val canDownload = ep.state != "done" && ep.state != "queued" && ep.state != "downloading"
+    val hasDownloader = com.scell.moonlight.player.AppSettings.hasDownloader
+    val canDownload = hasDownloader && ep.state != "done" && ep.state != "queued" && ep.state != "downloading"
     val state = androidx.compose.material3.rememberSwipeToDismissBoxState(
         confirmValueChange = { v ->
             when (v) {

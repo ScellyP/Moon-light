@@ -26,7 +26,11 @@ sealed class Routes(val route: String, val label: String, val icon: ImageVector)
         /** The dock's tabs in the order chosen in Settings (Content and display > Dock order). */
         val tabs: List<Routes> get() {
             val order = com.scell.moonlight.player.AppSettings.dockOrder
-            val shown = if (com.scell.moonlight.player.AppSettings.downloadInDock) defaultTabs else defaultTabs.filter { it != Download }
+            val shown = if (com.scell.moonlight.player.AppSettings.hasDownloader && com.scell.moonlight.player.AppSettings.downloadInDock) {
+                defaultTabs
+            } else {
+                defaultTabs.filter { it != Download }
+            }
             return shown.sortedBy { t -> order.indexOf(t.route).let { if (it < 0) 99 else it } }
         }
     }

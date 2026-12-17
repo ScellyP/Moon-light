@@ -37,7 +37,8 @@ fun MoonlightImportScreen(onBack: () -> Unit, onOpenDownloads: () -> Unit) {
     val vm = activityViewModel()
     val library by vm.tracks.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(Unit) { MoonlightImport.begin(context, library) }
+    val hasDownloader = com.scell.moonlight.player.AppSettings.hasDownloader
+    LaunchedEffect(hasDownloader) { if (hasDownloader) MoonlightImport.begin(context, library) }
     val p = MoonlightImport.active
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(56.dp)) {
@@ -47,16 +48,20 @@ fun MoonlightImportScreen(onBack: () -> Unit, onOpenDownloads: () -> Unit) {
             Text("Playlist file", color = tint.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
         }
         Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Text(p?.name ?: "Nothing to import", color = tint.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            if (p != null) {
-                if (p.description.isNotBlank()) Text(p.description, color = tint.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
-                Text("${p.items.size} songs in the file", color = tint.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
-                Text(MoonlightImport.message, color = tint.text, fontSize = 17.sp, modifier = Modifier.padding(top = 20.dp))
-                if (!MoonlightImport.busy) Row(Modifier.padding(top = 24.dp)) {
-                    Text(
-                        "See downloads", color = tint.bg, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(tint.text).clickable(role = Role.Button, onClick = onOpenDownloads).padding(horizontal = 22.dp, vertical = 14.dp),
-                    )
+            if (!hasDownloader) {
+                DownloaderExtensionCard()
+            } else {
+                Text(p?.name ?: "Nothing to import", color = tint.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                if (p != null) {
+                    if (p.description.isNotBlank()) Text(p.description, color = tint.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text("${p.items.size} songs in the file", color = tint.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text(MoonlightImport.message, color = tint.text, fontSize = 17.sp, modifier = Modifier.padding(top = 20.dp))
+                    if (!MoonlightImport.busy) Row(Modifier.padding(top = 24.dp)) {
+                        Text(
+                            "See downloads", color = tint.bg, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(tint.text).clickable(role = Role.Button, onClick = onOpenDownloads).padding(horizontal = 22.dp, vertical = 14.dp),
+                        )
+                    }
                 }
             }
         }

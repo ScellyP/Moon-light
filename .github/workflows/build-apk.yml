@@ -101,19 +101,25 @@ jobs:
           fi
 
       - name: Build release and debug APKs
-        run: ./gradlew assembleRelease assembleDebug --stacktrace
+        run: ./gradlew assembleLiteRelease assembleFullRelease assembleLiteDebug --stacktrace
 
-      - name: Upload release APK artifact
+      - name: Upload standard release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: moonlight-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          path: app/build/outputs/apk/lite/release/app-lite-release.apk
+
+      - name: Upload downloader release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: moonlight-downloader-release-apk
+          path: app/build/outputs/apk/full/release/app-full-release.apk
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: moonlight-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/lite/debug/app-lite-debug.apk
 
       # The in-app updater (AppUpdate.kt) reads the newest GitHub Release of this repo. Only a build
       # signed with the real key is published: Android refuses to update an app with an APK signed by a
@@ -132,14 +138,16 @@ jobs:
             exit 1
           fi
           APK="moonlight-$TAG.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          APK_DOWNLOADER="moonlight-downloader-$TAG.apk"
+          cp app/build/outputs/apk/lite/release/app-lite-release.apk "$APK"
+          cp app/build/outputs/apk/full/release/app-full-release.apk "$APK_DOWNLOADER"
           node tools/release-notes.js 8 "${{ github.sha }}" > release-notes.md
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $TAG exists - replacing its APK and notes."
-            gh release upload "$TAG" "$APK" --clobber --repo "$GITHUB_REPOSITORY"
+            echo "Release $TAG exists - replacing its APKs and notes."
+            gh release upload "$TAG" "$APK" "$APK_DOWNLOADER" --clobber --repo "$GITHUB_REPOSITORY"
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Moonlight $TAG" --notes-file release-notes.md
           else
-            gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "${{ github.sha }}" \
+            gh release create "$TAG" "$APK" "$APK_DOWNLOADER" --repo "$GITHUB_REPOSITORY" --target "${{ github.sha }}" \
               --title "Moonlight $TAG" --notes-file release-notes.md
           fi
           # Whatever state an older release was left in (draft, pre-release), make this one a normal, latest release:

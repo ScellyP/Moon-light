@@ -94,6 +94,15 @@ private fun readBatches(json: String): List<QueueBatch> = try {
 @Composable
 fun DownloadScreen(vm: PlayerViewModel = activityViewModel()) {
     val tint = LocalTint.current
+    if (!com.scell.moonlight.player.AppSettings.hasDownloader) {
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp),
+        ) {
+            Text("Download songs", color = tint.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 12.dp))
+            DownloaderExtensionCard()
+        }
+        return
+    }
     val context = LocalContext.current
     val downloader = remember { SongDownloader.getInstance(context.applicationContext) }
     var batches by remember { mutableStateOf(readBatches(downloader.bulkStateJson())) }

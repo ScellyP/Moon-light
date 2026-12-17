@@ -54,6 +54,11 @@ object AppSettings {
         private set
     var preventClipping by mutableStateOf(true)
         private set
+    /** True only in the `full` build where yt-dlp + FFmpeg are bundled. */
+    val hasDownloader: Boolean get() = com.scell.moonlight.BuildConfig.HAS_DOWNLOADER
+    /** Remember whether future app updates should fetch the Downloader edition APK. */
+    var preferDownloaderEdition by mutableStateOf(com.scell.moonlight.BuildConfig.HAS_DOWNLOADER)
+        private set
     /** False: the Download button leaves the dock and is opened from Settings instead. */
     var downloadInDock by mutableStateOf(true)
         private set
@@ -102,6 +107,7 @@ object AppSettings {
         preventClipping = p.getBoolean("preventClipping", true)
         loudLevel = p.getString("loudLevel", "normal").let { if (it == "quiet" || it == "loud") it!! else "normal" }
         autoAnalyse = p.getBoolean("autoAnalyse", true)
+        preferDownloaderEdition = p.getBoolean("preferDownloaderEdition", hasDownloader)
         downloadInDock = p.getBoolean("downloadInDock", true)
         autoplayBlacklist = (p.getStringSet("autoplayBlacklist", emptySet()) ?: emptySet()).toSet()
         dockOrder = (p.getString("dockOrder", "") ?: "").split(',').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("home", "songs", "search", "download") }
@@ -135,6 +141,7 @@ object AppSettings {
         prefs?.edit()?.putString("loudLevel", loudLevel)?.apply(); PlayerController.refreshGain()
     }
     fun changeWriteLoudnessTags(on: Boolean) { writeLoudnessTags = on; prefs?.edit()?.putBoolean("writeLoudnessTags", on)?.apply() }
+    fun changePreferDownloaderEdition(on: Boolean) { preferDownloaderEdition = on; prefs?.edit()?.putBoolean("preferDownloaderEdition", on)?.apply() }
     fun changeDownloadInDock(on: Boolean) { downloadInDock = on; prefs?.edit()?.putBoolean("downloadInDock", on)?.apply() }
     fun toggleAutoplayBlacklist(name: String) {
         autoplayBlacklist = if (name in autoplayBlacklist) autoplayBlacklist - name else autoplayBlacklist + name
