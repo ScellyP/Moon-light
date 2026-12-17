@@ -117,3 +117,20 @@ jobs:
           gh release create "$TAG" "$APK" "$APK_DOWNLOADER" --target "${{ github.sha }}" --prerelease \
             --title "Moonlight Testing ${VER:+$VER }(build ${{ github.run_number }})" \
             --notes "Test build from commit ${{ github.sha }} on Testing. Includes standard and Downloader extension APKs."
+
+      - name: Prune older testing pre-releases (keep latest 5)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          OLD_TAGS=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate | jq -s -r '
+            add
+            | map(select(.prerelease == true and (.tag_name | startswith("testing-"))))
+            | sort_by(.created_at)
+            | reverse
+            | .[5:]
+            | .[].tag_name
+          ')
+          for old in $OLD_TAGS; do
+            echo "Deleting old testing release: $old"
+            gh release delete "$old" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          done
