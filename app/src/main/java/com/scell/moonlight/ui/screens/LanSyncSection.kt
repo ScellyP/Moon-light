@@ -69,14 +69,14 @@ fun LanSyncSection() {
         if (!text.isNullOrBlank()) {
             LanSyncCoordinator.pairFromJson(context, text)
         } else if (result.originalIntent?.getBooleanExtra(com.google.zxing.client.android.Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true) {
-            LanSyncCoordinator.reportScanProblem("Camera permission is needed to scan the QR code. You can still use Enter IP & PIN.")
+            LanSyncCoordinator.reportScanProblem("Camera permission is needed to scan the QR code. You can still use Paste code.")
         }
     }
     val startScan = {
         scanLauncher.launch(
             ScanOptions()
                 .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                .setPrompt("Scan the QR code in Moonlight PC → Settings → LAN Sync → Pair Phone")
+                .setPrompt("Scan the QR code in Moonlight on your PC (Settings → Phone Sync → Connect Phone)")
                 .setBeepEnabled(false)
                 .setOrientationLocked(false),
         )
@@ -86,7 +86,7 @@ fun LanSyncSection() {
     val busy = phase == SyncPhase.PAIRING || phase == SyncPhase.PREVIEWING || phase == SyncPhase.SYNCING
 
     Text(
-        "Sync playlist JSON files (playlists/*.json) and playlist deletions over local Wi-Fi using pinned TLS.",
+        "Keep your playlists the same on your phone and Windows PC over the same Wi-Fi.",
         color = tint.muted,
         fontSize = 13.sp,
         modifier = Modifier.padding(bottom = 10.dp),
@@ -137,15 +137,15 @@ fun LanSyncSection() {
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text("Playlist Sync Preview — ${plan.peer.deviceName}", color = tint.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Ready to sync with ${plan.peer.deviceName}", color = tint.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             if (nothingToDo) {
-                Text("• Playlists are already up to date.", color = tint.muted, fontSize = 13.sp)
+                Text("• Your playlists are already up to date.", color = tint.muted, fontSize = 13.sp)
             } else {
-                Text("• Pull to Phone: ${s.playlistPullCount} playlist(s)", color = tint.text, fontSize = 13.sp)
-                Text("• Push to PC: ${s.playlistPushCount} playlist(s)", color = tint.text, fontSize = 13.sp)
+                Text("• Copy to phone: ${s.playlistPullCount} playlist(s)", color = tint.text, fontSize = 13.sp)
+                Text("• Copy to PC: ${s.playlistPushCount} playlist(s)", color = tint.text, fontSize = 13.sp)
                 if (s.playlistDeletePhoneCount > 0 || s.playlistDeletePcCount > 0) {
                     Text(
-                        "• Deletions: ${s.playlistDeletePhoneCount} on Phone, ${s.playlistDeletePcCount} on PC",
+                        "• Remove: ${s.playlistDeletePhoneCount} on phone, ${s.playlistDeletePcCount} on PC",
                         color = tint.muted,
                         fontSize = 13.sp,
                     )
@@ -155,7 +155,7 @@ fun LanSyncSection() {
             if (LanSyncCoordinator.pendingConflicts.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Conflicts (${LanSyncCoordinator.pendingConflicts.size})",
+                    "Changed on both devices (${LanSyncCoordinator.pendingConflicts.size})",
                     color = Color(0xFFF2C94C),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -175,7 +175,7 @@ fun LanSyncSection() {
                             val opts = buildList {
                                 add(SyncResolutionChoice.KEEP_PHONE to "Keep Phone")
                                 add(SyncResolutionChoice.KEEP_PC to "Keep PC")
-                                if (c.kind == "PLAYLIST") add(SyncResolutionChoice.MERGE_BOTH to "Merge")
+                                if (c.kind == "PLAYLIST") add(SyncResolutionChoice.MERGE_BOTH to "Combine Both")
                             }
                             opts.forEach { (choice, label) ->
                                 val selected = c.resolution == choice
@@ -205,7 +205,7 @@ fun LanSyncSection() {
                     enabled = !busy,
                     colors = ButtonDefaults.buttonColors(containerColor = tint.accent, contentColor = Color.Black),
                 ) {
-                    Text("Start Sync", fontWeight = FontWeight.Bold)
+                    Text("Sync Now", fontWeight = FontWeight.Bold)
                 }
                 TextButton(onClick = { LanSyncCoordinator.cancelPendingPlan() }, enabled = !busy) {
                     Text("Cancel", color = tint.muted)
@@ -220,23 +220,23 @@ fun LanSyncSection() {
         colors = ButtonDefaults.buttonColors(containerColor = tint.accent, contentColor = Color.Black),
         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
     ) {
-        Text("Scan QR code from PC", fontWeight = FontWeight.Bold)
+        Text("Scan QR code on PC", fontWeight = FontWeight.Bold)
     }
     Text(
-        "On the PC open Settings → LAN Sync → Pair Phone, then scan the code.",
+        "On your PC, open Settings → Phone Sync → Connect Phone, then scan the code.",
         color = tint.muted,
         fontSize = 12.sp,
     )
 
-    GroupTitle("Paired PCs")
+    GroupTitle("Connected PCs")
     if (LanSyncCoordinator.pairedPeers.isEmpty()) {
-        Text("No PCs paired yet.", color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
+        Text("No PCs connected yet.", color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
     } else {
         LanSyncCoordinator.pairedPeers.forEach { peer ->
             val last = if (peer.lastSyncAtMs > 0L) {
                 "Last synced ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(peer.lastSyncAtMs))}"
             } else {
-                "Never synced"
+                "Not synced yet"
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -244,13 +244,13 @@ fun LanSyncSection() {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(peer.deviceName, color = tint.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${peer.host}:${peer.port} • $last", color = tint.muted, fontSize = 12.sp)
+                    Text(last, color = tint.muted, fontSize = 12.sp)
                 }
                 TextButton(enabled = !busy, onClick = { LanSyncCoordinator.previewSync(context, peer) }) {
                     Text("Sync", color = tint.accent, fontWeight = FontWeight.Bold)
                 }
                 TextButton(enabled = !busy, onClick = { confirmUnpair = peer }) {
-                    Text("Unpair", color = Color(0xFFEB5757))
+                    Text("Disconnect", color = Color(0xFFEB5757))
                 }
             }
         }
@@ -259,7 +259,7 @@ fun LanSyncSection() {
     GroupTitle("Nearby PCs on Wi-Fi")
     if (LanSyncCoordinator.discovered.isEmpty()) {
         Text(
-            "Searching local network for Moonlight PC...",
+            "Looking for your PC on this Wi-Fi...",
             color = tint.muted,
             fontSize = 13.sp,
             modifier = Modifier.padding(vertical = 6.dp),
@@ -276,20 +276,30 @@ fun LanSyncSection() {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(pc.deviceName, color = tint.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    Text("${pc.host}:${pc.port}", color = tint.muted, fontSize = 12.sp)
+                    Text("Tap to connect", color = tint.muted, fontSize = 12.sp)
                 }
-                Text("Pair", color = tint.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("Connect", color = tint.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
 
+    var showTroubleOptions by remember { mutableStateOf(false) }
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(enabled = !busy, onClick = { showPasteJsonDialog = true }) {
-            Text("Paste pairing code", color = tint.accent, fontWeight = FontWeight.SemiBold)
+            Text("Paste code", color = tint.accent, fontWeight = FontWeight.SemiBold)
         }
+        TextButton(enabled = !busy, onClick = { showTroubleOptions = !showTroubleOptions }) {
+            Text(
+                if (showTroubleOptions) "Hide manual option" else "Having trouble connecting?",
+                color = tint.muted,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+    if (showTroubleOptions) {
         TextButton(enabled = !busy, onClick = { showManualDialog = true }) {
-            Text("Enter IP & PIN", color = tint.accent, fontWeight = FontWeight.SemiBold)
+            Text("Enter PC address manually", color = tint.accent, fontWeight = FontWeight.SemiBold)
         }
     }
 
@@ -297,14 +307,14 @@ fun LanSyncSection() {
         var pin by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { pinDialogPc = null },
-            title = { Text("Pair with ${pc.deviceName}") },
+            title = { Text("Connect to ${pc.deviceName}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Enter the 6-digit PIN shown in Moonlight PC Settings → LAN Sync.", fontSize = 13.sp)
+                    Text("Enter the 6-digit code shown on your PC.", fontSize = 13.sp)
                     OutlinedTextField(
                         value = pin,
                         onValueChange = { pin = it.filter(Char::isDigit).take(6) },
-                        label = { Text("6-digit PIN") },
+                        label = { Text("6-digit code") },
                         singleLine = true,
                     )
                 }
@@ -317,7 +327,7 @@ fun LanSyncSection() {
                         pinDialogPc = null
                         LanSyncCoordinator.pairWithDiscovered(context, target, pin)
                     },
-                ) { Text("Pair", color = tint.accent) }
+                ) { Text("Connect", color = tint.accent) }
             },
             dismissButton = { TextButton(onClick = { pinDialogPc = null }) { Text("Cancel") } },
         )
@@ -329,12 +339,12 @@ fun LanSyncSection() {
         var pin by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showManualDialog = false },
-            title = { Text("Pair Manually") },
+            title = { Text("Connect Manually") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("PC IP address") }, singleLine = true)
-                    OutlinedTextField(value = portText, onValueChange = { portText = it.filter(Char::isDigit).take(5) }, label = { Text("Port (28443)") }, singleLine = true)
-                    OutlinedTextField(value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(6) }, label = { Text("6-digit PIN") }, singleLine = true)
+                    OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("PC address") }, singleLine = true)
+                    OutlinedTextField(value = portText, onValueChange = { portText = it.filter(Char::isDigit).take(5) }, label = { Text("Port (usually 28443)") }, singleLine = true)
+                    OutlinedTextField(value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(6) }, label = { Text("6-digit code") }, singleLine = true)
                 }
             },
             confirmButton = {
@@ -345,7 +355,7 @@ fun LanSyncSection() {
                         showManualDialog = false
                         LanSyncCoordinator.pairManual(context, host, p, pin)
                     },
-                ) { Text("Pair", color = tint.accent) }
+                ) { Text("Connect", color = tint.accent) }
             },
             dismissButton = { TextButton(onClick = { showManualDialog = false }) { Text("Cancel") } },
         )
@@ -359,11 +369,11 @@ fun LanSyncSection() {
         }
         AlertDialog(
             onDismissRequest = { showPasteJsonDialog = false },
-            title = { Text("Paste Pairing JSON") },
+            title = { Text("Paste Code from PC") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Use Copy Pairing JSON on Moonlight PC and paste it here (includes pinned TLS cert hash).", fontSize = 13.sp)
-                    OutlinedTextField(value = jsonText, onValueChange = { jsonText = it }, label = { Text("Pairing JSON") }, maxLines = 6)
+                    Text("Click Copy Code on your PC, then paste it here.", fontSize = 13.sp)
+                    OutlinedTextField(value = jsonText, onValueChange = { jsonText = it }, label = { Text("Code") }, maxLines = 6)
                 }
             },
             confirmButton = {
@@ -373,7 +383,7 @@ fun LanSyncSection() {
                         showPasteJsonDialog = false
                         LanSyncCoordinator.pairFromJson(context, jsonText)
                     },
-                ) { Text("Pair", color = tint.accent) }
+                ) { Text("Connect", color = tint.accent) }
             },
             dismissButton = { TextButton(onClick = { showPasteJsonDialog = false }) { Text("Cancel") } },
         )
@@ -382,14 +392,14 @@ fun LanSyncSection() {
     confirmUnpair?.let { peer ->
         AlertDialog(
             onDismissRequest = { confirmUnpair = null },
-            title = { Text("Unpair ${peer.deviceName}?") },
-            text = { Text("Removes saved pairing token and pinned TLS fingerprint for this PC.") },
+            title = { Text("Disconnect ${peer.deviceName}?") },
+            text = { Text("You will need to scan the code again to sync with this PC.") },
             confirmButton = {
                 TextButton(onClick = {
                     val id = peer.deviceId
                     confirmUnpair = null
                     LanSyncCoordinator.unpair(context, id)
-                }) { Text("Unpair", color = Color(0xFFEB5757)) }
+                }) { Text("Disconnect", color = Color(0xFFEB5757)) }
             },
             dismissButton = { TextButton(onClick = { confirmUnpair = null }) { Text("Cancel") } },
         )

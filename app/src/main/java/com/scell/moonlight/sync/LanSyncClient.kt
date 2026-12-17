@@ -122,8 +122,8 @@ class LanSyncClient {
         return try {
             val code = conn.responseCode
             val body = readBody(conn, code)
-            if (code == 401) throw SecurityException("Device unpaired on PC. Please pair again.")
-            if (code !in 200..299) throw IllegalStateException("Manifest failed (HTTP $code)")
+            if (code == 401) throw SecurityException("This phone is no longer connected to the PC. Please connect again.")
+            if (code !in 200..299) throw IllegalStateException("Could not check playlists on PC (error $code)")
             JSONObject(body)
         } finally {
             conn.disconnect()
@@ -256,8 +256,8 @@ class LanSyncClient {
             conn.outputStream.use { it.write(bytes) }
             val code = conn.responseCode
             val body = readBody(conn, code)
-            if (code == 401) throw SecurityException("Unauthorized: device was unpaired on PC.")
-            if (code !in 200..299) throw IllegalStateException("Request $urlPath failed (HTTP $code): $body")
+            if (code == 401) throw SecurityException("This phone is no longer connected to the PC. Please connect again.")
+            if (code !in 200..299) throw IllegalStateException("Could not sync with PC (error $code)")
             if (body.isBlank()) JSONObject() else JSONObject(body)
         } finally {
             conn.disconnect()

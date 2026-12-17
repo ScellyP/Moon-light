@@ -220,11 +220,11 @@ class AndroidSyncEngine(
         if (cancelRequested) throw InterruptedException("Sync cancelled")
 
         // 1. Pre-sync playlist snapshot on Android
-        onProgress(10, "Creating playlist safety snapshot...")
+        onProgress(10, "Saving a backup copy...")
         snapshotLocalMetadata()
 
         // 2. Resolve playlist conflicts
-        onProgress(35, "Resolving playlist changes...")
+        onProgress(35, "Checking changes...")
         val resByKey = resolvedConflicts.associateBy { "${it.kind}:${it.id}" }
         val localPlaylistsToApply = ArrayList(plan.pullPlaylists)
         val remotePlaylistsToSend = ArrayList(plan.pushPlaylists)
@@ -249,7 +249,7 @@ class AndroidSyncEngine(
         if (cancelRequested) throw InterruptedException("Sync cancelled")
 
         // 3. Apply playlist JSON updates and deletions locally on Android
-        onProgress(55, "Applying playlists on Phone...")
+        onProgress(55, "Updating playlists on your phone...")
         val lib = SongLibrary(audioRoot, songsRoot, playlistsDir)
         for (pl in localPlaylistsToApply) {
             try {
@@ -264,7 +264,7 @@ class AndroidSyncEngine(
         if (cancelRequested) throw InterruptedException("Sync cancelled")
 
         // 4. Send playlist JSON updates and deletions to PC
-        onProgress(75, "Sending playlist JSONs to PC...")
+        onProgress(75, "Sending playlists to your PC...")
         val pcMetaPayload = JSONObject().apply {
             val plArr = JSONArray()
             remotePlaylistsToSend.forEach { p ->
@@ -289,7 +289,7 @@ class AndroidSyncEngine(
         client.postJson(plan.peer, "/api/v1/metadata", pcMetaPayload)
 
         // 5. Save baselines on both sides (recording both local and remote hashes to handle formatting diffs)
-        onProgress(92, "Finalizing sync state...")
+        onProgress(92, "Finishing up...")
         client.postJson(plan.peer, "/api/v1/baseline", JSONObject())
         val freshLocal = buildLocalManifest()
         val freshRemote = try {
@@ -299,7 +299,7 @@ class AndroidSyncEngine(
         }
         store.saveBaseline(plan.peer.deviceId, freshLocal, freshRemote)
         store.markSynced(plan.peer.deviceId)
-        onProgress(100, "Playlist sync complete!")
+        onProgress(100, "Sync complete!")
     }
 
     private fun readValidRawJson(file: File, expectedId: String): String? {

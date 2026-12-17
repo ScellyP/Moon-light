@@ -102,7 +102,7 @@ object LanSyncCoordinator {
                 fallbackEndpoints = listOfNotNull(alt),
             )
         } catch (e: Exception) {
-            errorMessage = "That doesn't look like a Moonlight pairing code. Scan the QR shown in Moonlight PC → Settings → LAN Sync."
+            errorMessage = "That doesn't look like a Moonlight code. Scan the QR code shown in Moonlight on your PC."
             phase = SyncPhase.ERROR
         }
     }
@@ -123,13 +123,13 @@ object LanSyncCoordinator {
         fallbackEndpoints: List<Pair<String, Int>> = emptyList(),
     ) {
         if (host.isBlank() || port !in 1..65535 || pin.trim().length != 6) {
-            errorMessage = "Enter a valid host, port, and 6-digit PIN."
+            errorMessage = "Please enter a valid address, port, and 6-digit code."
             return
         }
         val appCtx = context.applicationContext
         phase = SyncPhase.PAIRING
         errorMessage = ""
-        statusMessage = "Pairing with $host:$port..."
+        statusMessage = "Connecting to your PC..."
         worker.execute {
             try {
                 val store = LanSyncStore(appCtx)
@@ -153,21 +153,20 @@ object LanSyncCoordinator {
                 }
                 val peer: PairedPcPeer = found ?: run {
                     throw IllegalStateException(
-                        "Couldn't reach the PC at $host:$port. Make sure the phone and PC are on the same Wi-Fi " +
-                            "(and that Windows Firewall allows Moonlight). ${unreachable?.message.orEmpty()}".trim(),
+                        "Couldn't reach your PC. Make sure your phone and PC are on the same Wi-Fi.",
                     )
                 }
                 store.savePeer(peer)
                 main.post {
                     pairedPeers = store.listPeers()
                     phase = SyncPhase.DONE
-                    statusMessage = "Paired with ${peer.deviceName}"
+                    statusMessage = "Connected to ${peer.deviceName}"
                     discovered = discovered.filterNot { it.deviceId == peer.deviceId }
                 }
             } catch (e: Exception) {
                 main.post {
                     phase = SyncPhase.ERROR
-                    errorMessage = e.message ?: "Pairing failed"
+                    errorMessage = e.message ?: "Could not connect"
                 }
             }
         }
@@ -181,7 +180,7 @@ object LanSyncCoordinator {
             pendingPlan = null
             pendingConflicts = emptyList()
         }
-        statusMessage = "Unpaired PC"
+        statusMessage = "Disconnected PC"
     }
 
     fun previewSync(context: Context, peer: PairedPcPeer) {
@@ -192,7 +191,7 @@ object LanSyncCoordinator {
 
         phase = SyncPhase.PREVIEWING
         errorMessage = ""
-        statusMessage = "Comparing libraries with ${livePeer.deviceName}..."
+        statusMessage = "Checking playlists on ${livePeer.deviceName}..."
         pendingPlan = null
         pendingConflicts = emptyList()
 
@@ -264,7 +263,7 @@ object LanSyncCoordinator {
                     pendingConflicts = emptyList()
                     phase = SyncPhase.DONE
                     progressPercent = 100
-                    statusMessage = "Synced with ${plan.peer.deviceName}"
+                    statusMessage = "Finished syncing with ${plan.peer.deviceName}"
                     onLibraryChanged()
                 }
             } catch (e: Exception) {
