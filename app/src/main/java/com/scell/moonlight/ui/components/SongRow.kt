@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -75,11 +76,13 @@ fun SongRow(
     val tint = LocalTint.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val offset = remember { Animatable(0f) }
+    val offset = remember(track.id) { Animatable(0f) }
     val threshold = with(density) { 96.dp.toPx() }
     val maxPull = with(density) { 140.dp.toPx() }
-    val lowest = if (onRemove != null) -maxPull else 0f
-    val highest = if (onQueue != null) maxPull else 0f
+    val lowest = rememberUpdatedState(if (onRemove != null) -maxPull else 0f)
+    val highest = rememberUpdatedState(if (onQueue != null) maxPull else 0f)
+    val currentOnQueue = rememberUpdatedState(onQueue)
+    val currentOnRemove = rememberUpdatedState(onRemove)
     // The row darkens a touch under the finger.
     val pressSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by pressSource.collectIsPressedAsState()
@@ -125,19 +128,19 @@ fun SongRow(
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
                 .fillMaxWidth()
                 .background(rowBg)
-                .pointerInput(Unit) {
+                .pointerInput(track.id) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
                             scope.launch {
-                                if (offset.value >= threshold) onQueue?.invoke()
-                                if (offset.value <= -threshold) onRemove?.invoke()
+                                if (offset.value >= threshold) currentOnQueue.value?.invoke()
+                                if (offset.value <= -threshold) currentOnRemove.value?.invoke()
                                 offset.animateTo(0f, spring())
                             }
                         },
                         onDragCancel = { scope.launch { offset.animateTo(0f, spring()) } },
                         onHorizontalDrag = { change, dx ->
                             change.consume()
-                            scope.launch { offset.snapTo((offset.value + dx).coerceIn(lowest, highest)) }
+                            scope.launch { offset.snapTo((offset.value + dx).coerceIn(lowest.value, highest.value)) }
                         },
                     )
                 }
@@ -247,6 +250,7 @@ fun SwipeToQueue(onQueue: () -> Unit, modifier: Modifier = Modifier, content: @C
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
+    val currentOnQueue = rememberUpdatedState(onQueue)
     val threshold = with(density) { 96.dp.toPx() }
     val maxPull = with(density) { 140.dp.toPx() }
     Box(modifier.fillMaxWidth()) {
@@ -267,7 +271,7 @@ fun SwipeToQueue(onQueue: () -> Unit, modifier: Modifier = Modifier, content: @C
                 .background(if (offset.value > 0f) tint.bg else Color.Transparent)
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
-                        onDragEnd = { scope.launch { if (offset.value >= threshold) onQueue(); offset.animateTo(0f, spring()) } },
+                        onDragEnd = { scope.launch { if (offset.value >= threshold) currentOnQueue.value(); offset.animateTo(0f, spring()) } },
                         onDragCancel = { scope.launch { offset.animateTo(0f, spring()) } },
                         onHorizontalDrag = { change, dx -> change.consume(); scope.launch { offset.snapTo((offset.value + dx).coerceIn(0f, maxPull)) } },
                     )

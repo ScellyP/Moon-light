@@ -124,9 +124,15 @@ fun NowPlayingScreen(onBack: () -> Unit) {
         if (showSleep) com.scell.moonlight.ui.components.SleepTimerSheet(onDismiss = { showSleep = false })
 
         Column(
-            Modifier.widthIn(max = 440.dp).fillMaxWidth().align(Alignment.CenterHorizontally).padding(horizontal = 24.dp),
+            Modifier.weight(1f, fill = false).widthIn(max = 440.dp).fillMaxWidth().align(Alignment.CenterHorizontally).padding(horizontal = 24.dp),
         ) {
-            CoverPager(Modifier.padding(top = 20.dp, bottom = 40.dp))
+            androidx.compose.foundation.layout.BoxWithConstraints(
+                Modifier.weight(1f, fill = false).fillMaxWidth().padding(top = 12.dp, bottom = 28.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val side = minOf(maxWidth, maxHeight)
+                CoverPager(Modifier.size(side))
+            }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

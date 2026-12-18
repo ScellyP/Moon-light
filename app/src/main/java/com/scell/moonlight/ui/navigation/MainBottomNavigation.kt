@@ -47,6 +47,7 @@ import com.scell.moonlight.ui.components.MiniPlayer
 import com.scell.moonlight.ui.theme.LocalTint
 
 fun NavHostController.navigateToTab(tab: Routes) {
+    if (currentDestination?.route == tab.route) return
     navigate(tab.route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
@@ -79,7 +80,7 @@ fun BottomChrome(navController: NavHostController, modifier: Modifier = Modifier
         // The bar itself is nearly solid, like the page's dock, so list text never shows through the labels.
         Column(Modifier.fillMaxWidth().background(tint.bg.copy(alpha = 1f)).navigationBarsPadding()) {
             val selection = com.scell.moonlight.ui.components.SelectionHost.active
-            if (selection != null) {
+            if (selection != null && current == Routes.Songs.route) {
                 // Songs are selected: the action bar takes the mini player's place.
                 com.scell.moonlight.ui.components.SelectionBar(selection)
             } else AnimatedVisibility(

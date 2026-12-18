@@ -227,8 +227,13 @@ fun SongsScreen(onBack: () -> Unit, vm: PlayerViewModel = activityViewModel()) {
         }
     }
     // The bar is drawn by the bottom bar, in the mini player's place; this just keeps it up to date.
+    val ownSelection = remember {
+        object {
+            var actions: com.scell.moonlight.ui.components.SelectionActions? = null
+        }
+    }
     androidx.compose.runtime.SideEffect {
-        com.scell.moonlight.ui.components.SelectionHost.active = if (picked.isEmpty()) null else com.scell.moonlight.ui.components.SelectionActions(
+        val next = if (picked.isEmpty()) null else com.scell.moonlight.ui.components.SelectionActions(
             count = picked.size,
             onAddToPlaylist = { pickSheet = "add" },
             onQueue = {
@@ -240,8 +245,16 @@ fun SongsScreen(onBack: () -> Unit, vm: PlayerViewModel = activityViewModel()) {
             onDelete = { confirmDelete = true },
             onClose = { picked = emptySet() },
         )
+        ownSelection.actions = next
+        com.scell.moonlight.ui.components.SelectionHost.active = next
     }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { com.scell.moonlight.ui.components.SelectionHost.active = null } }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            if (com.scell.moonlight.ui.components.SelectionHost.active === ownSelection.actions) {
+                com.scell.moonlight.ui.components.SelectionHost.active = null
+            }
+        }
+    }
     }
 
     pickSheet?.let {

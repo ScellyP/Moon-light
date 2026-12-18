@@ -103,6 +103,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
                 modifier = Modifier.align(Alignment.Center),
             )
         }
+        androidx.compose.runtime.key(page) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -300,6 +301,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
                 }
             }
             Spacer(Modifier.height(24.dp))      // no dock on this page, so only a little room at the end
+        }
         }
     }
 }

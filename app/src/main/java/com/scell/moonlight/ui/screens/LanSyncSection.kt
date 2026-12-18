@@ -286,16 +286,17 @@ fun LanSyncSection() {
     }
 
     GroupTitle("Nearby PCs on Wi-Fi")
-    if (LanSyncCoordinator.discovered.isEmpty()) {
+    val nearbyPcs = LanSyncCoordinator.discovered.filterNot { LanSyncCoordinator.isAlreadyPaired(it, LanSyncCoordinator.pairedPeers) }
+    if (nearbyPcs.isEmpty()) {
         Text(
-            "Looking for your PC on this Wi-Fi...",
+            if (LanSyncCoordinator.pairedPeers.isNotEmpty()) "No other PCs found on this Wi-Fi." else "Looking for your PC on this Wi-Fi...",
             color = tint.muted,
             fontSize = 13.sp,
             modifier = Modifier.padding(vertical = 6.dp),
         )
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            LanSyncCoordinator.discovered.forEach { pc ->
+            nearbyPcs.forEach { pc ->
                 Surface(
                     color = tint.text.copy(alpha = 0.06f),
                     shape = RoundedCornerShape(12.dp),
@@ -308,9 +309,17 @@ fun LanSyncSection() {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(pc.deviceName, color = tint.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                pc.deviceName,
+                                color = tint.text,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             Text("Tap to connect", color = tint.muted, fontSize = 12.sp)
                         }
                         Text("Connect", color = tint.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)

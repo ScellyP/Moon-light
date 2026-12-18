@@ -57,6 +57,13 @@ object LanSyncCoordinator {
         private set
     var pairedPeers by mutableStateOf<List<PairedPcPeer>>(emptyList())
         private set
+
+    fun isAlreadyPaired(pc: DiscoveredPc, peers: List<PairedPcPeer> = pairedPeers): Boolean =
+        peers.any { peer ->
+            (pc.deviceId.isNotBlank() && peer.deviceId == pc.deviceId) ||
+                (peer.host == pc.host && peer.port == pc.port) ||
+                (pc.certPrefix.isNotBlank() && peer.certSha256.startsWith(pc.certPrefix, ignoreCase = true))
+        }
     var phase by mutableStateOf(SyncPhase.IDLE)
         private set
     var progressPercent by mutableIntStateOf(0)

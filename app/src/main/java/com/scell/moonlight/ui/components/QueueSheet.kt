@@ -13,6 +13,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +29,14 @@ fun QueueSheet(onDismiss: () -> Unit) {
     val tint = LocalTint.current
     val state = PlayerController.state
     val ids = state.queueIds
+    val keys = remember(ids) {
+        val seen = HashMap<String, Int>(ids.size)
+        ids.map { id ->
+            val count = (seen[id] ?: 0) + 1
+            seen[id] = count
+            if (count == 1) id else "$id#$count"
+        }
+    }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (state.queueIndex - 1).coerceAtLeast(0))
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -42,8 +51,9 @@ fun QueueSheet(onDismiss: () -> Unit) {
                 color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
             val drag = rememberDragReorder(list) { from, to -> PlayerController.moveInQueue(from, to) }
-            LazyColumn(state = list, modifier = Modifier.fillMaxWidth()) {
-                itemsIndexed(ids, key = { _, id -> id }) { i, id ->
+            LazyColumn(state = list, modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                itemsIndexed(ids, key = { i, _ -> keys[i] }) { i, id ->
+                    val rowKey = keys[i]
                     val track = PlayerController.trackById(id) ?: return@itemsIndexed
                     val current = i == state.queueIndex
                     androidx.compose.foundation.layout.Row(
@@ -60,7 +70,7 @@ fun QueueSheet(onDismiss: () -> Unit) {
                             onRemove = if (current) null else ({ PlayerController.removeFromQueue(id) }),
                             showCover = true,
                         )
-                        DragHandle(drag, id, i)
+                        DragHandle(drag, rowKey, i)
                     }
                 }
             }

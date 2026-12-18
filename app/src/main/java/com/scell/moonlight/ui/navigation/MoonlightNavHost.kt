@@ -34,15 +34,19 @@ fun MoonlightNavHost(navController: NavHostController, modifier: Modifier = Modi
         navController = navController,
         startDestination = Routes.Home.route,
         modifier = modifier,
-        // Tabs fade into each other; pages opened from them (settings, podcasts, imports) slide in from the right.
+        // Tabs crossfade cleanly with no delay so rapid switching never flickers; pages slide in from the right.
         enterTransition = {
-            if (isPage(targetState.destination.route)) slideInHorizontally(tween(280)) { it / 6 } + fadeIn(tween(240))
-            else fadeIn(tween(200, delayMillis = 70))
+            if (isPage(targetState.destination.route)) slideInHorizontally(tween(240)) { it / 6 } + fadeIn(tween(200))
+            else fadeIn(tween(150))
         },
-        exitTransition = { fadeOut(tween(if (isPage(targetState.destination.route)) 200 else 90)) },
-        popEnterTransition = { fadeIn(tween(220)) },
+        exitTransition = {
+            fadeOut(tween(if (isPage(targetState.destination.route)) 180 else 120))
+        },
+        popEnterTransition = {
+            fadeIn(tween(if (isPage(initialState.destination.route)) 200 else 150))
+        },
         popExitTransition = {
-            if (isPage(initialState.destination.route)) slideOutHorizontally(tween(240)) { it / 6 } + fadeOut(tween(200))
+            if (isPage(initialState.destination.route)) slideOutHorizontally(tween(220)) { it / 6 } + fadeOut(tween(180))
             else fadeOut(tween(120))
         },
     ) {
