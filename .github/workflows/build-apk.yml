@@ -103,23 +103,30 @@ jobs:
       - name: Build release and debug APKs
         run: ./gradlew assembleLiteRelease assembleFullRelease assembleLiteDebug --stacktrace
 
+      # retention-days: these are kept short because the real lasting copy is the GitHub Release
+      # published below (SIGNED_WITH_REAL_KEY) - the Actions artifact is only a quick way to grab the
+      # exact build from this run without waiting on that step. 7 days is plenty for that, and keeps a
+      # history of occasional release builds from quietly filling the account's 0.5 GB Actions storage.
       - name: Upload standard release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: moonlight-release-apk
           path: app/build/outputs/apk/lite/release/app-lite-release.apk
+          retention-days: 7
 
       - name: Upload downloader release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: moonlight-downloader-release-apk
           path: app/build/outputs/apk/full/release/app-full-release.apk
+          retention-days: 7
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: moonlight-debug-apk
           path: app/build/outputs/apk/lite/debug/app-lite-debug.apk
+          retention-days: 7
 
       # The in-app updater (AppUpdate.kt) reads the newest GitHub Release of this repo. Only a build
       # signed with the real key is published: Android refuses to update an app with an APK signed by a

@@ -86,12 +86,17 @@ jobs:
           APP_LABEL: Moonlight Testing
         run: ./gradlew assembleLiteRelease assembleFullRelease --stacktrace
 
+      # retention-days: every push to Testing builds and uploads two fresh APKs, each under its own
+      # run-numbered name (they never overwrite each other), so without a short retention these pile up
+      # in Actions storage indefinitely between the account's 0.5 GB included amount being checked. 3
+      # days is enough to grab a build by hand soon after a push; the pre-release below is the lasting copy.
       - name: Upload standard testing release APK
         uses: actions/upload-artifact@v4
         with:
           name: moonlight-testing-release-apk-${{ github.run_number }}
           path: app/build/outputs/apk/lite/release/app-lite-release.apk
           if-no-files-found: error
+          retention-days: 3
 
       - name: Upload downloader testing release APK
         uses: actions/upload-artifact@v4
@@ -99,6 +104,7 @@ jobs:
           name: moonlight-testing-downloader-release-apk-${{ github.run_number }}
           path: app/build/outputs/apk/full/release/app-full-release.apk
           if-no-files-found: error
+          retention-days: 3
 
       # Tag includes the run number so every push gets its own Release, even when
       # appVersion wasn't bumped between test builds. --prerelease keeps it out of
