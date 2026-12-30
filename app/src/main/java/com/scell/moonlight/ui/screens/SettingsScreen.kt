@@ -233,6 +233,11 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
                         "A video with chapters becomes a playlist of songs. With this on, the whole video's audio is also kept (about 1 MB per minute), so a chapter song can be trimmed outside its own chapter. Applies to videos downloaded from now on.",
                         AppSettings.keepChapterSource,
                     ) { AppSettings.changeKeepChapterSource(it) }
+                    SwitchRow(
+                        "Log failed downloads",
+                        "When a download fails or gets stuck, save what yt-dlp printed to Moonlight/download-errors.log, so a one-off problem can be looked at later. Off by default.",
+                        AppSettings.logDownloads,
+                    ) { AppSettings.changeLogDownloads(it) }
                 }
                 }
                 "YouTube Music" -> {

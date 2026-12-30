@@ -46,6 +46,9 @@ object AppSettings {
         private set
     var backgroundDownloads by mutableStateOf(true)
         private set
+    /** Writes failed/stuck downloads, with the yt-dlp output that led to them, to Moonlight/download-errors.log. */
+    var logDownloads by mutableStateOf(false)
+        private set
     /** Crossfade length in seconds, 0 = off (the classic slider: 0 to 12). */
     var crossfadeSeconds by mutableStateOf(0)
         private set
@@ -102,6 +105,7 @@ object AppSettings {
         lightMode = p.getBoolean("lightMode", false)
         accentColor = p.getInt("accentColor", 0)
         backgroundDownloads = p.getBoolean("backgroundDownloads", true)
+        logDownloads = p.getBoolean("logDownloads", false)
         crossfadeSeconds = p.getInt("crossfadeSeconds", 0).coerceIn(0, 12)
         gainMode = p.getString("gainMode", "off").let { if (it == "track" || it == "album") it!! else "off" }
         preventClipping = p.getBoolean("preventClipping", true)
@@ -150,6 +154,7 @@ object AppSettings {
     fun changeDockOrder(order: List<String>) { dockOrder = order; prefs?.edit()?.putString("dockOrder", order.joinToString(","))?.apply() }
     fun changeAutoAnalyse(on: Boolean) { autoAnalyse = on; prefs?.edit()?.putBoolean("autoAnalyse", on)?.apply() }
     fun changeSyncYtm(on: Boolean) { syncYtm = on; prefs?.edit()?.putBoolean("syncYtm", on)?.apply() }
+    fun changeLogDownloads(on: Boolean) { logDownloads = on; prefs?.edit()?.putBoolean("logDownloads", on)?.apply() }
     fun changeBackgroundDownloads(context: Context, on: Boolean) {
         backgroundDownloads = on
         prefs?.edit()?.putBoolean("backgroundDownloads", on)?.apply()

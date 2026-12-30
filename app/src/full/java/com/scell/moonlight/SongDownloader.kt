@@ -3,6 +3,7 @@ package com.scell.moonlight
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import com.scell.moonlight.player.AppSettings
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -12,6 +13,8 @@ import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -77,6 +80,31 @@ class SongDownloader private constructor(
          * yt-dlp documents as working without a PO token; "default" stays first so nothing is lost.
          */
         const val FALLBACK_CLIENTS = "youtube:player_client=default,web_embedded,android_vr"
+
+        /**
+         * Seconds yt-dlp itself waits on a stalled network read before giving up (its own --socket-timeout).
+         * This covers a slow/stuck connection to YouTube; it does not cover a stuck subprocess, which
+         * [runWithTimeout] guards against separately.
+         */
+        const val SOCKET_TIMEOUT = "30"
+
+        /**
+         * Hard ceiling, in seconds, for a yt-dlp call that should return quickly (details/chapter lookup,
+         * stream resolve) before this app gives up on it and kills the process by hand. --socket-timeout
+         * alone is not enough: it only covers a stalled read, not a process wedged for some other reason.
+         * A real download is not covered by a flat ceiling like this one (it can honestly take several
+         * minutes depending on the video and the connection) - see [STALL_TIMEOUT_SEC] instead.
+         */
+        const val DETAILS_TIMEOUT_SEC = 45L
+
+        /**
+         * How long the download step may go with NO progress at all (no new yt-dlp output line) before it
+         * is treated as stuck and killed. This is not a cap on the whole download - a song that is actively
+         * downloading, however slowly, keeps resetting this clock every time a line comes in - only a
+         * download that has gone completely silent trips it. A fresh process also gets this long to produce
+         * its very first line (startup, resolving the format, etc.) before the clock starts being "no news".
+         */
+        const val STALL_TIMEOUT_SEC = 90L
 
         /**
          * mp3 bitrate for downloaded songs. YouTube's own audio is about 128-160 kbps, so "0" (the best VBR setting,
@@ -910,15 +938,22 @@ class SongDownloader private constructor(
      */
     fun resolveStreamUrl(videoId: String): String? {
         if (ensureEngine() != null) return null
+        val streamUrl = "https://www.youtube.com/watch?v=$videoId"
         fun ask(fallbackClients: Boolean, withAccount: Boolean = false): String? = try {
-            val request = YoutubeDLRequest("https://www.youtube.com/watch?v=$videoId")
+            val request = YoutubeDLRequest(streamUrl)
                 .addOption("--no-playlist")
                 .addOption("-f", "bestaudio[ext=m4a]/bestaudio")
                 .addOption("--no-warnings")
+                .addOption("--socket-timeout", SOCKET_TIMEOUT)
             if (fallbackClients) request.addOption("--extractor-args", FALLBACK_CLIENTS)
             if (withAccount) cookiesCopy(appContext.cacheDir)?.let { request.addOption("--cookies", it.absolutePath) }
-            YoutubeDL.getInstance().getInfo(request).url?.takeIf { it.startsWith("http") }
-        } catch (e: Exception) { null }
+            runWithTimeout(videoId, "stream", streamUrl, DETAILS_TIMEOUT_SEC) {
+                YoutubeDL.getInstance().getInfo(request).url?.takeIf { it.startsWith("http") }
+            }?.let { it }
+        } catch (e: Exception) {
+            DownloadLog.record(videoId, "stream", streamUrl, "${e.javaClass.simpleName}: ${e.message ?: e.cause?.message ?: "unknown"}")
+            null
+        }
         // Streaming never used to refresh yt-dlp, so after YouTube changed something it stayed broken until a
         // download happened to update it. Refresh here too, and once more by force when everything failed.
         refreshYtDlpIfDue()
@@ -994,18 +1029,29 @@ class SongDownloader private constructor(
                 .addOption("--dump-single-json")
                 .addOption("--skip-download")
                 .addOption("--no-warnings")
+                .addOption("--socket-timeout", SOCKET_TIMEOUT)
             if (withAccount) {
                 val cookies = cookiesCopy(tmpDir) ?: return null
                 request.addOption("--cookies", cookies.absolutePath)
             }
             val out = StringBuilder()
+            // A separate bounded copy of the same lines, for the log only: the full --dump-single-json
+            // text itself is one huge blob of video metadata, not a useful "what yt-dlp printed" record.
+            val output = if (AppSettings.logDownloads) DownloadLog.OutputBuffer() else null
             try {
-                YoutubeDL.getInstance().execute(request, jobId) { _, _, line -> out.appendLine(line) }
+                val finished = runWithTimeout(jobId, "details", url, DETAILS_TIMEOUT_SEC, output) {
+                    YoutubeDL.getInstance().execute(request, jobId) { _, _, line -> out.appendLine(line); output?.add(line) }
+                }
+                if (finished == null) return null   // timed out; runWithTimeout already logged and killed it
                 return Chapters.parse(out.toString())
             } catch (e: YoutubeDL.CanceledException) {
                 return null
             } catch (e: Exception) {
-                if (jobId in cancelled || !needsAccount(e.message ?: e.cause?.message)) return null
+                if (jobId in cancelled) return null
+                if (!needsAccount(e.message ?: e.cause?.message)) {
+                    DownloadLog.record(jobId, "details", url, "${e.javaClass.simpleName}: ${e.message ?: e.cause?.message ?: "unknown"}", output?.snapshot() ?: emptyList())
+                    return null
+                }
             }
         }
         return null
@@ -1260,6 +1306,63 @@ class SongDownloader private constructor(
         return error
     }
 
+    /**
+     * Runs [block] (a yt-dlp call that should finish in a few seconds: details/chapter lookup, stream
+     * resolve) and waits up to [timeoutSec]. If it does not return in time, the underlying process is
+     * killed by jobId and null is returned instead of hanging forever (this is what used to get stuck at
+     * "getting details" with no error and no way out other than force-closing the app). A real timeout is
+     * also written to the on-device log via [DownloadLog], since it never reaches the normal catch block
+     * below (the call that is hanging never throws by itself).
+     */
+    private fun <T> runWithTimeout(
+        jobId: String, stageName: String, url: String, timeoutSec: Long,
+        output: DownloadLog.OutputBuffer? = null, block: () -> T,
+    ): T? {
+        val future = pool.submit<T> { block() }
+        return try {
+            future.get(timeoutSec, TimeUnit.SECONDS)
+        } catch (e: TimeoutException) {
+            future.cancel(true)
+            try { YoutubeDL.getInstance().destroyProcessById(jobId) } catch (ignored: Exception) {}
+            DownloadLog.record(jobId, stageName, url, "Timed out after ${timeoutSec}s with no response; process killed.", output?.snapshot() ?: emptyList())
+            null
+        } catch (e: java.util.concurrent.ExecutionException) {
+            // The real exception thrown inside block(); unwrap and rethrow so existing catch(Exception)
+            // logic around each call site still sees it as before.
+            throw (e.cause as? Exception) ?: e
+        }
+    }
+
+    /**
+     * A watchdog for the real download: [touch] must be called by the caller every time yt-dlp produces a
+     * new line of output (progress or otherwise). If more than [stallTimeoutSec] passes with no call to
+     * [touch], the process is killed and [onStall] runs. There is no ceiling on the download's total
+     * length - only on a *silent* stretch in the middle of it - so a song that is slow but still actively
+     * downloading is never killed. Call [cancel] once the download finishes (success or a normal failure)
+     * so the watchdog thread does not outlive the job.
+     */
+    private class StallWatcher(
+        private val jobId: String,
+        private val stallTimeoutSec: Long,
+        private val onStall: () -> Unit,
+    ) {
+        @Volatile private var lastActivity = System.currentTimeMillis()
+        @Volatile private var stopped = false
+        private val thread = Thread {
+            while (!stopped) {
+                val quietFor = System.currentTimeMillis() - lastActivity
+                if (quietFor >= stallTimeoutSec * 1000L) {
+                    if (!stopped) onStall()
+                    return@Thread
+                }
+                try { Thread.sleep(1000L) } catch (e: InterruptedException) { return@Thread }
+            }
+        }.apply { isDaemon = true; start() }
+
+        fun touch() { lastActivity = System.currentTimeMillis() }
+        fun cancel() { stopped = true; thread.interrupt() }
+    }
+
     /** Runs yt-dlp once. Returns null on success, else the message to show. */
     private fun download(jobId: String, url: String, runDir: File, tmpDir: File, fallbackClients: Boolean = false, useCookies: Boolean = false, chapters: Boolean = false): String? {
         // Same settings as the old script: best audio, converted to mp3 (quality 0), metadata and
@@ -1281,6 +1384,7 @@ class SongDownloader private constructor(
             .addOption("-P", "temp:" + tmpDir.absolutePath)
             .addOption("-o", "%(title)s.%(ext)s")
             .addOption("--no-warnings")
+            .addOption("--socket-timeout", SOCKET_TIMEOUT)
         // A video with chapters: yt-dlp also cuts the finished mp3 into one file per chapter (chapter_001.mp3, ...), with the
         // same audio quality as any other song. A story is long, so it gets the bigger size limit above.
         if (chapters) request.addOption("--split-chapters").addOption("-o", "chapter:chapter_%(section_number)03d.%(ext)s")
@@ -1288,8 +1392,18 @@ class SongDownloader private constructor(
         if (useCookies) cookiesCopy(tmpDir)?.let { request.addOption("--cookies", it.absolutePath) }
         if (fallbackClients) request.addOption("--extractor-args", FALLBACK_CLIENTS)
         var lastProgressAt = 0L
+        val stalled = AtomicBoolean(false)
+        // Only kept when the setting is on, so a download that is not being logged does not pay for it.
+        val output = if (AppSettings.logDownloads) DownloadLog.OutputBuffer() else null
+        val watcher = StallWatcher(jobId, STALL_TIMEOUT_SEC) {
+            stalled.set(true)
+            try { YoutubeDL.getInstance().destroyProcessById(jobId) } catch (ignored: Exception) {}
+            DownloadLog.record(jobId, "download", url, "No progress for ${STALL_TIMEOUT_SEC}s; process killed.", output?.snapshot() ?: emptyList())
+        }
         return try {
             YoutubeDL.getInstance().execute(request, jobId) { progress: Float, etaInSeconds: Long, line: String? ->
+                watcher.touch()           // any output at all counts as "still alive", not just a progress line
+                output?.add(line)
                 if (jobId !in cancelled) {
                     val now = System.currentTimeMillis()
                     if (now - lastProgressAt >= 120L || progress >= 99.9f) {
@@ -1322,14 +1436,19 @@ class SongDownloader private constructor(
                     }
                 }
             }
-            null
+            if (stalled.get()) "The download stopped making progress and was stopped. Check your connection and try again."
+            else null
         } catch (e: YoutubeDL.CanceledException) {
-            "Stopped"
+            if (stalled.get()) "The download stopped making progress and was stopped. Check your connection and try again." else "Stopped"
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             "Stopped"
         } catch (e: Exception) {
-            SongNames.failureReason(e.message ?: e.cause?.message).ifEmpty { "The download failed." }
+            val reason = SongNames.failureReason(e.message ?: e.cause?.message).ifEmpty { "The download failed." }
+            DownloadLog.record(jobId, "download", url, "${e.javaClass.simpleName}: ${e.message ?: e.cause?.message ?: "unknown"}", output?.snapshot() ?: emptyList())
+            reason
+        } finally {
+            watcher.cancel()
         }
     }
 
