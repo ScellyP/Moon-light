@@ -675,43 +675,45 @@ object LanSyncCoordinator {
         return false
     }
 
-    private fun hasActiveLocalNetworkInterface(): Boolean = try {
-        val ifaces = NetworkInterface.getNetworkInterfaces() ?: return false
-        var found = false
-        while (ifaces.hasMoreElements()) {
-            val iface = ifaces.nextElement()
-            val matched = try {
-                val name = iface.name.orEmpty()
-                val isUp = iface.isUp
-                val isLoopback = iface.isLoopback
-                var hasSiteLocalIpv4 = false
-                if (isUp && !isLoopback && LanSyncSchedule.isLocalNetworkInterfaceName(name)) {
-                    val addrs = iface.inetAddresses
-                    while (addrs.hasMoreElements()) {
-                        val addr = addrs.nextElement()
-                        if (addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress) {
-                            hasSiteLocalIpv4 = true
-                            break
+    private fun hasActiveLocalNetworkInterface(): Boolean {
+        return try {
+            val ifaces = NetworkInterface.getNetworkInterfaces() ?: return false
+            var found = false
+            while (ifaces.hasMoreElements()) {
+                val iface = ifaces.nextElement()
+                val matched = try {
+                    val name = iface.name.orEmpty()
+                    val isUp = iface.isUp
+                    val isLoopback = iface.isLoopback
+                    var hasSiteLocalIpv4 = false
+                    if (isUp && !isLoopback && LanSyncSchedule.isLocalNetworkInterfaceName(name)) {
+                        val addrs = iface.inetAddresses
+                        while (addrs.hasMoreElements()) {
+                            val addr = addrs.nextElement()
+                            if (addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress) {
+                                hasSiteLocalIpv4 = true
+                                break
+                            }
                         }
                     }
+                    LanSyncSchedule.shouldCountInterface(
+                        name = name,
+                        isUp = isUp,
+                        isLoopback = isLoopback,
+                        hasSiteLocalIpv4 = hasSiteLocalIpv4,
+                    )
+                } catch (_: Exception) {
+                    false
                 }
-                LanSyncSchedule.shouldCountInterface(
-                    name = name,
-                    isUp = isUp,
-                    isLoopback = isLoopback,
-                    hasSiteLocalIpv4 = hasSiteLocalIpv4,
-                )
-            } catch (_: Exception) {
-                false
+                if (matched) {
+                    found = true
+                    break
+                }
             }
-            if (matched) {
-                found = true
-                break
-            }
+            found
+        } catch (_: Exception) {
+            false
         }
-        found
-    } catch (_: Exception) {
-        false
     }
 
     private const val WIFI_AP_STATE_ENABLED = 13
