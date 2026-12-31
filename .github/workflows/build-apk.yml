@@ -108,21 +108,21 @@ jobs:
       # exact build from this run without waiting on that step. 7 days is plenty for that, and keeps a
       # history of occasional release builds from quietly filling the account's 0.5 GB Actions storage.
       - name: Upload standard release APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: moonlight-release-apk
           path: app/build/outputs/apk/lite/release/app-lite-release.apk
           retention-days: 7
 
       - name: Upload downloader release APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: moonlight-downloader-release-apk
           path: app/build/outputs/apk/full/release/app-full-release.apk
           retention-days: 7
 
       - name: Upload debug APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: moonlight-debug-apk
           path: app/build/outputs/apk/lite/debug/app-lite-debug.apk
