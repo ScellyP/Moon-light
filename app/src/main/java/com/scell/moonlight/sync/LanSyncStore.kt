@@ -123,6 +123,8 @@ class LanSyncStore(context: Context) {
         val audioHashes: Map<String, String> = emptyMap(),
         val playlistHashes: Map<String, String> = emptyMap(),
         val remotePlaylistHashes: Map<String, String> = emptyMap(),
+        val deletedSongs: Map<String, Long> = emptyMap(),
+        val remoteDeletedSongs: Map<String, Long> = emptyMap(),
         val coverHashes: Map<String, String> = emptyMap(),
         val editKeys: Map<String, String> = emptyMap(),
     )
@@ -141,10 +143,23 @@ class LanSyncStore(context: Context) {
             }
             return m
         }
+        fun toLongMap(key: String): Map<String, Long> {
+            val m = HashMap<String, Long>()
+            val sub = obj.optJSONObject(key) ?: return m
+            val keys = sub.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = sub.optLong(k, 0L)
+                if (v > 0L) m[k] = v
+            }
+            return m
+        }
         return Baseline(
             audioHashes = toMap("audio"),
             playlistHashes = toMap("playlists"),
             remotePlaylistHashes = toMap("remotePlaylists"),
+            deletedSongs = toLongMap("deletedSongs"),
+            remoteDeletedSongs = toLongMap("remoteDeletedSongs"),
             coverHashes = toMap("covers"),
             editKeys = toMap("edits"),
         )
@@ -169,12 +184,30 @@ class LanSyncStore(context: Context) {
             val o = rpArr.optJSONObject(i) ?: continue
             remotePlaylists.put(o.optString("id"), o.optString("sha256"))
         }
+        val deletedSongs = JSONObject()
+        val dsArr = manifestJson.optJSONArray("deletedSongs") ?: JSONArray()
+        for (i in 0 until dsArr.length()) {
+            val o = dsArr.optJSONObject(i) ?: continue
+            val ref = o.optString("ref")
+            val ts = o.optLong("deletedAtMs", 0L)
+            if (ref.isNotBlank() && ts > 0L) deletedSongs.put(ref, ts)
+        }
+        val remoteDeletedSongs = JSONObject()
+        val rdsArr = remoteManifestJson?.optJSONArray("deletedSongs") ?: JSONArray()
+        for (i in 0 until rdsArr.length()) {
+            val o = rdsArr.optJSONObject(i) ?: continue
+            val ref = o.optString("ref")
+            val ts = o.optLong("deletedAtMs", 0L)
+            if (ref.isNotBlank() && ts > 0L) remoteDeletedSongs.put(ref, ts)
+        }
         root.put(
             peerDeviceId,
             JSONObject()
                 .put("lastSyncAtMs", System.currentTimeMillis())
                 .put("playlists", playlists)
-                .put("remotePlaylists", remotePlaylists),
+                .put("remotePlaylists", remotePlaylists)
+                .put("deletedSongs", deletedSongs)
+                .put("remoteDeletedSongs", remoteDeletedSongs),
         )
         writeAtomic(baselineFile, root.toString())
     }

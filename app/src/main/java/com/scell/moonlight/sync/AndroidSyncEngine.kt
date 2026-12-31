@@ -43,6 +43,8 @@ class AndroidSyncEngine(
 
     data class DeletedItem(val id: String, val deletedAtMs: Long)
 
+    data class DeletedSongItem(val ref: String, val deletedAtMs: Long)
+
     data class PreparedPlan(
         val peer: PairedPcPeer,
         val localManifest: JSONObject,
@@ -53,6 +55,12 @@ class AndroidSyncEngine(
         val pushPlaylists: List<PlaylistItem>,
         val deleteLocalPlaylists: List<DeletedItem>,
         val deleteRemotePlaylists: List<DeletedItem>,
+        val deletedSongsToPush: List<DeletedSongItem> = emptyList(),
+        val deletedSongsToRecordLocal: List<DeletedSongItem> = emptyList(),
+        val deletedSongsToClearLocal: List<String> = emptyList(),
+        val deletedSongsToClearRemote: List<String> = emptyList(),
+        val deletedSongRefs: Set<String> = emptySet(),
+        val hasCompletedFirstSync: Boolean = false,
         val conflictLocalPlaylists: Map<String, PlaylistItem>,
         val conflictRemotePlaylists: Map<String, PlaylistItem>,
         val conflicts: List<SyncConflictItem>,
@@ -65,6 +73,10 @@ class AndroidSyncEngine(
                 pushPlaylists.isEmpty() &&
                 deleteLocalPlaylists.isEmpty() &&
                 deleteRemotePlaylists.isEmpty() &&
+                deletedSongsToPush.isEmpty() &&
+                deletedSongsToRecordLocal.isEmpty() &&
+                deletedSongsToClearLocal.isEmpty() &&
+                deletedSongsToClearRemote.isEmpty() &&
                 conflicts.isEmpty()
     }
 
@@ -132,6 +144,13 @@ class AndroidSyncEngine(
             }
         }
 
+        val deletedSongsArr = JSONArray()
+        for ((ref, ts) in lib.readDeletedSongs().entries.sortedBy { it.key }) {
+            if (SongLibrary.isSafeRef(ref) && ts > 0L) {
+                deletedSongsArr.put(JSONObject().put("ref", ref).put("deletedAtMs", ts))
+            }
+        }
+
         return JSONObject()
             .put("protocolVersion", PROTOCOL_VERSION)
             .put("deviceId", store.getOrCreateDeviceId())
@@ -140,6 +159,7 @@ class AndroidSyncEngine(
             .put("audioFiles", audioArr)
             .put("playlists", playlistsArr)
             .put("deletedPlaylists", deletedArr)
+            .put("deletedSongs", deletedSongsArr)
     }
 
     private fun buildReferencedAudioArray(referencedRefs: Set<String>): JSONArray {
@@ -179,7 +199,52 @@ class AndroidSyncEngine(
         val remote = client.fetchManifest(peer)
         val local = buildLocalManifest()
         val baseline = store.getBaseline(peer.deviceId)
+        val hasCompletedFirstSync = baseline != null
         val conflicts = ArrayList<SyncConflictItem>()
+
+        val localDelSongs = parseDeletedSongsMap(local.optJSONArray("deletedSongs"))
+        val remoteDelSongs = parseDeletedSongsMap(remote.optJSONArray("deletedSongs"))
+        val baseLocalDelSongs = baseline?.deletedSongs.orEmpty()
+        val baseRemoteDelSongs = baseline?.remoteDeletedSongs.orEmpty()
+        val deletedSongsToPush = ArrayList<DeletedSongItem>()
+        val deletedSongsToRecordLocal = ArrayList<DeletedSongItem>()
+        val deletedSongsToClearLocal = ArrayList<String>()
+        val deletedSongsToClearRemote = ArrayList<String>()
+        val deletedSongRefs = HashSet<String>()
+        if (hasCompletedFirstSync) {
+            for (ref in (localDelSongs.keys + remoteDelSongs.keys).sorted()) {
+                val lItem = localDelSongs[ref]
+                val rItem = remoteDelSongs[ref]
+                val bLocal = baseLocalDelSongs[ref]
+                val bRemote = baseRemoteDelSongs[ref]
+                when {
+                    lItem != null && rItem == null -> {
+                        if (bRemote != null && bRemote >= lItem.deletedAtMs) {
+                            deletedSongsToClearLocal.add(ref)
+                        } else {
+                            deletedSongRefs.add(ref)
+                            deletedSongsToPush.add(lItem)
+                        }
+                    }
+                    lItem == null && rItem != null -> {
+                        if (bLocal != null && bLocal >= rItem.deletedAtMs) {
+                            deletedSongsToClearRemote.add(ref)
+                        } else {
+                            deletedSongRefs.add(ref)
+                            deletedSongsToRecordLocal.add(rItem)
+                        }
+                    }
+                    lItem != null && rItem != null -> {
+                        deletedSongRefs.add(ref)
+                        if (lItem.deletedAtMs > rItem.deletedAtMs) {
+                            deletedSongsToPush.add(lItem)
+                        } else if (rItem.deletedAtMs > lItem.deletedAtMs) {
+                            deletedSongsToRecordLocal.add(rItem)
+                        }
+                    }
+                }
+            }
+        }
 
         val localPl = parsePlaylistMap(local.optJSONArray("playlists"))
         val remotePl = parsePlaylistMap(remote.optJSONArray("playlists"))
@@ -221,7 +286,7 @@ class AndroidSyncEngine(
                         else -> {
                             conflictLocalPl[id] = l
                             conflictRemotePl[id] = r
-                            resultingRawJson.add(mergePlaylistJson(l.rawJson, r.rawJson))
+                            resultingRawJson.add(mergePlaylistJson(l.rawJson, r.rawJson, deletedSongRefs))
                             conflicts.add(
                                 SyncConflictItem(
                                     kind = "PLAYLIST",
@@ -261,14 +326,14 @@ class AndroidSyncEngine(
             }
         }
 
-        // Collect every song ref referenced by the resulting playlists
+        // Collect every non-deleted song ref referenced by the resulting playlists
         val referencedRefs = LinkedHashSet<String>()
         for (raw in resultingRawJson) {
             try {
                 val arr = JSONObject(raw).optJSONArray("songs") ?: continue
                 for (i in 0 until arr.length()) {
                     val ref = arr.optJSONObject(i)?.optString("ref").orEmpty()
-                    if (SongLibrary.isSafeRef(ref)) referencedRefs.add(ref)
+                    if (SongLibrary.isSafeRef(ref) && ref !in deletedSongRefs) referencedRefs.add(ref)
                 }
             } catch (_: Exception) {
             }
@@ -300,6 +365,8 @@ class AndroidSyncEngine(
             pullToPhoneBytes = pullAudio.sumOf { it.sizeBytes },
             pushToPcCount = pushAudio.size,
             pushToPcBytes = pushAudio.sumOf { it.sizeBytes },
+            trashOnPhoneCount = deletedSongsToRecordLocal.size,
+            trashOnPcCount = deletedSongsToPush.size,
             playlistPullCount = pullPl.size,
             playlistPushCount = pushPl.size,
             playlistDeletePhoneCount = delLocalPl.size,
@@ -316,6 +383,12 @@ class AndroidSyncEngine(
             pushPlaylists = pushPl,
             deleteLocalPlaylists = delLocalPl,
             deleteRemotePlaylists = delRemotePl,
+            deletedSongsToPush = deletedSongsToPush,
+            deletedSongsToRecordLocal = deletedSongsToRecordLocal,
+            deletedSongsToClearLocal = deletedSongsToClearLocal,
+            deletedSongsToClearRemote = deletedSongsToClearRemote,
+            deletedSongRefs = deletedSongRefs,
+            hasCompletedFirstSync = hasCompletedFirstSync,
             conflictLocalPlaylists = conflictLocalPl,
             conflictRemotePlaylists = conflictRemotePl,
             conflicts = conflicts,
@@ -355,7 +428,54 @@ class AndroidSyncEngine(
         onProgress(5, "Saving a backup copy...")
         snapshotLocalMetadata()
 
-        // 2. Resolve playlist conflicts (auto-merge by default)
+        val lib = SongLibrary(audioRoot, songsRoot, playlistsDir)
+
+        // 1b. After the 1st sync, share deleted items with PC FIRST before downloading/uploading songs.
+        if (plan.hasCompletedFirstSync && (
+                plan.deletedSongsToPush.isNotEmpty() ||
+                    plan.deleteRemotePlaylists.isNotEmpty() ||
+                    plan.deletedSongsToClearRemote.isNotEmpty()
+                )
+        ) {
+            if (cancelRequested) throw InterruptedException("Sync cancelled")
+            onProgress(7, "Sharing deleted items with PC...")
+            val deletedPayload = JSONObject().apply {
+                val dsArr = JSONArray()
+                plan.deletedSongsToPush.forEach { d ->
+                    dsArr.put(JSONObject().put("ref", d.ref).put("deletedAtMs", d.deletedAtMs))
+                }
+                put("deletedSongs", dsArr)
+
+                val dpArr = JSONArray()
+                plan.deleteRemotePlaylists.forEach { d ->
+                    dpArr.put(JSONObject().put("id", d.id).put("deletedAtMs", d.deletedAtMs))
+                }
+                put("deletedPlaylistIds", dpArr)
+
+                if (plan.deletedSongsToClearRemote.isNotEmpty()) {
+                    val clearArr = JSONArray()
+                    plan.deletedSongsToClearRemote.forEach { clearArr.put(it) }
+                    put("clearedDeletedSongs", clearArr)
+                }
+            }
+            client.postJsonAllowNotFound(plan.peer, "/api/v1/deleted", deletedPayload)
+        }
+
+        // Apply deleted-song tombstones received from PC (and clear tombstones removed on PC) after 1st sync.
+        if (plan.hasCompletedFirstSync) {
+            for (ref in plan.deletedSongsToClearLocal) {
+                lib.clearDeletedSong(ref)
+            }
+            if (plan.deletedSongsToRecordLocal.isNotEmpty()) {
+                val remoteDeletedMap = plan.deletedSongsToRecordLocal.associate { it.ref to it.deletedAtMs }
+                lib.recordDeletedSongs(remoteDeletedMap)
+                for (ref in remoteDeletedMap.keys) {
+                    lib.removeSongEverywhere(ref, recordDeletion = false)
+                }
+            }
+        }
+
+        // 2. Resolve playlist conflicts (auto-merge by default, excluding deleted songs)
         val resByKey = resolvedConflicts.associateBy { "${it.kind}:${it.id}" }
         val localPlaylistsToApply = ArrayList(plan.pullPlaylists)
         val remotePlaylistsToSend = ArrayList(plan.pushPlaylists)
@@ -366,7 +486,7 @@ class AndroidSyncEngine(
                 SyncResolutionChoice.KEEP_PHONE -> remotePlaylistsToSend.add(lItem)
                 SyncResolutionChoice.KEEP_PC -> localPlaylistsToApply.add(rItem)
                 SyncResolutionChoice.MERGE_BOTH -> {
-                    val mergedRaw = mergePlaylistJson(lItem.rawJson, rItem.rawJson)
+                    val mergedRaw = mergePlaylistJson(lItem.rawJson, rItem.rawJson, plan.deletedSongRefs)
                     val mergedEntry = lItem.copy(
                         sha256 = LanSyncRefs.sha256Hex(mergedRaw),
                         rawJson = mergedRaw,
@@ -417,7 +537,6 @@ class AndroidSyncEngine(
 
         // 5. Apply playlist JSON updates and deletions locally on Android
         onProgress(88, "Updating playlists on your phone...")
-        val lib = SongLibrary(audioRoot, songsRoot, playlistsDir)
         for (pl in localPlaylistsToApply) {
             try {
                 lib.save(JSONObject(pl.rawJson), overwrite = true, preserveUpdatedAt = true)
@@ -452,6 +571,14 @@ class AndroidSyncEngine(
                 delPlArr.put(JSONObject().put("id", d.id).put("deletedAtMs", d.deletedAtMs))
             }
             put("deletedPlaylistIds", delPlArr)
+
+            if (plan.hasCompletedFirstSync && plan.deletedSongsToPush.isNotEmpty()) {
+                val dsArr = JSONArray()
+                plan.deletedSongsToPush.forEach { d ->
+                    dsArr.put(JSONObject().put("ref", d.ref).put("deletedAtMs", d.deletedAtMs))
+                }
+                put("deletedSongs", dsArr)
+            }
         }
         client.postJson(plan.peer, "/api/v1/metadata", pcMetaPayload)
 
@@ -499,7 +626,11 @@ class AndroidSyncEngine(
         }
     }
 
-    private fun mergePlaylistJson(localRaw: String, remoteRaw: String): String {
+    private fun mergePlaylistJson(
+        localRaw: String,
+        remoteRaw: String,
+        excludedRefs: Set<String> = emptySet(),
+    ): String {
         val lObj = JSONObject(localRaw)
         val rObj = JSONObject(remoteRaw)
         val mergedSongs = JSONArray()
@@ -509,7 +640,7 @@ class AndroidSyncEngine(
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
                 val ref = item.optString("ref")
-                if (!SongLibrary.isSafeRef(ref) || !seenRefs.add(ref)) continue
+                if (!SongLibrary.isSafeRef(ref) || ref in excludedRefs || !seenRefs.add(ref)) continue
                 mergedSongs.put(JSONObject(item.toString()))
             }
         }
@@ -570,6 +701,23 @@ class AndroidSyncEngine(
             val o = arr.optJSONObject(i) ?: continue
             val id = o.optString("id")
             if (id.isNotBlank()) m[id] = DeletedItem(id, o.optLong("deletedAtMs"))
+        }
+        return m
+    }
+
+    private fun parseDeletedSongsMap(arr: JSONArray?): Map<String, DeletedSongItem> {
+        val m = HashMap<String, DeletedSongItem>()
+        if (arr == null) return m
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val ref = o.optString("ref")
+            val ts = o.optLong("deletedAtMs", 0L)
+            if (SongLibrary.isSafeRef(ref) && ts > 0L) {
+                val prev = m[ref]
+                if (prev == null || ts > prev.deletedAtMs) {
+                    m[ref] = DeletedSongItem(ref, ts)
+                }
+            }
         }
         return m
     }

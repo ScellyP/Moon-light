@@ -475,7 +475,8 @@ object LanSyncCoordinator {
             }
             val changedLocally = summary.pullToPhoneCount > 0 ||
                 summary.playlistPullCount > 0 ||
-                summary.playlistDeletePhoneCount > 0
+                summary.playlistDeletePhoneCount > 0 ||
+                summary.trashOnPhoneCount > 0
             try {
                 val after = LanSyncClient().fetchPublicInfo(peer.host, peer.port, expectedCertSha256 = peer.certSha256)
                 if (after.syncStamp.isNotBlank()) lastPcStamps[peer.deviceId] = after.syncStamp
