@@ -2,17 +2,25 @@ package com.scell.moonlight.sync
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.scell.moonlight.SongLibrary
 import org.json.JSONObject
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Main-thread Compose state coordinator for Android Phone Sync:
@@ -29,11 +37,16 @@ object LanSyncCoordinator {
 
     private var discovery: LanSyncDiscovery? = null
     @Volatile private var activeEngine: AndroidSyncEngine? = null
+    @Volatile private var activeSyncIsBackground = false
+    private val syncRunning = AtomicBoolean(false)
     @Volatile private var appContext: Context? = null
     @Volatile private var libraryChangedCallback: (() -> Unit)? = null
     @Volatile private var foregroundActive = false
+    private val localChangeSeq = AtomicLong(0L)
     @Volatile private var localChangeDirty = false
     @Volatile private var forceSyncOnForeground = false
+    private val networkCallbackLock = Any()
+    @Volatile private var networkCallbackRegistered = false
 
     private val lastPcStamps = ConcurrentHashMap<String, String>()
 
@@ -55,6 +68,7 @@ object LanSyncCoordinator {
         private set
     var discovered by mutableStateOf<List<DiscoveredPc>>(emptyList())
         private set
+    @Volatile private var discoveredSnapshot: List<DiscoveredPc> = emptyList()
     var pairedPeers by mutableStateOf<List<PairedPcPeer>>(emptyList())
         private set
 
@@ -76,6 +90,12 @@ object LanSyncCoordinator {
         private set
     var pendingConflicts by mutableStateOf<List<SyncConflictItem>>(emptyList())
         private set
+    var nextScheduledCheckAtMs by mutableLongStateOf(0L)
+        private set
+
+    internal fun updateNextScheduledCheck(epochMs: Long) {
+        main.post { nextScheduledCheckAtMs = epochMs }
+    }
 
     fun init(context: Context) {
         val appCtx = context.applicationContext
@@ -84,6 +104,42 @@ object LanSyncCoordinator {
         pairedPeers = store.listPeers()
         deviceName = store.deviceName()
         SongLibrary.onLibraryChanged = { notifyLocalLibraryChanged(appCtx) }
+    }
+
+    /** Registers background Wi-Fi listener + periodic JobScheduler sync so paired PCs stay in sync even when closed. */
+    fun initBackgroundSupport(context: Context) {
+        val appCtx = context.applicationContext
+        init(appCtx)
+        registerNetworkCallback(appCtx)
+        LanSyncJobService.schedulePeriodic(appCtx)
+    }
+
+    private fun registerNetworkCallback(context: Context) {
+        synchronized(networkCallbackLock) {
+            if (networkCallbackRegistered) return
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val req = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                .build()
+            try {
+                cm.registerNetworkCallback(
+                    req,
+                    object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: Network) {
+                            val ctx = appContext ?: return
+                            if (LanSyncStore(ctx).listPeers().isEmpty()) return
+                            if (foregroundActive) {
+                                main.postDelayed({ checkAndAutoSync(ctx, force = false) }, 1_500L)
+                            }
+                            LanSyncJobService.scheduleSoon(ctx, delayMs = 3_000L)
+                        }
+                    },
+                )
+                networkCallbackRegistered = true
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun updateDeviceName(context: Context, name: String) {
@@ -97,7 +153,7 @@ object LanSyncCoordinator {
     fun onAppForeground(context: Context, onLibraryChanged: () -> Unit) {
         val appCtx = context.applicationContext
         libraryChangedCallback = onLibraryChanged
-        init(appCtx)
+        initBackgroundSupport(appCtx)
         foregroundActive = true
         forceSyncOnForeground = true
         startDiscovery(appCtx)
@@ -111,21 +167,34 @@ object LanSyncCoordinator {
         main.removeCallbacks(pollRunnable)
         main.removeCallbacks(localChangeRunnable)
         stopDiscovery()
+        // Keep any in-progress sync alive and ensure background Wi-Fi sync stays scheduled.
+        val ctx = appContext ?: return
+        if (LanSyncStore(ctx).listPeers().isNotEmpty()) {
+            LanSyncJobService.schedulePeriodic(ctx)
+            if (localChangeDirty || activeEngine != null) {
+                LanSyncJobService.scheduleSoon(ctx, delayMs = 5_000L)
+            }
+        }
     }
 
     fun notifyLocalLibraryChanged(context: Context) {
         val appCtx = context.applicationContext
         appContext = appCtx
         if (LanSyncStore(appCtx).listPeers().isEmpty()) return
+        localChangeSeq.incrementAndGet()
         localChangeDirty = true
         main.removeCallbacks(localChangeRunnable)
         main.postDelayed(localChangeRunnable, LOCAL_CHANGE_DEBOUNCE_MS)
+        if (!foregroundActive) {
+            LanSyncJobService.scheduleSoon(appCtx, delayMs = 5_000L)
+        }
     }
 
     fun startDiscovery(context: Context) {
-        init(context)
+        val appCtx = context.applicationContext
+        init(appCtx)
         stopDiscovery()
-        val disc = LanSyncDiscovery(context)
+        val disc = LanSyncDiscovery(appCtx)
         discovery = disc
         disc.start(
             onFound = { pc ->
@@ -133,20 +202,26 @@ object LanSyncCoordinator {
                     val existing = discovered.filterNot {
                         (pc.deviceId.isNotBlank() && it.deviceId == pc.deviceId) || it.serviceName == pc.serviceName
                     }
-                    discovered = (existing + pc).sortedBy { it.deviceName.lowercase() }
+                    val nextDisc = (existing + pc).sortedBy { it.deviceName.lowercase() }
+                    discoveredSnapshot = nextDisc
+                    discovered = nextDisc
                     if (pc.deviceId.isNotBlank()) {
-                        val store = LanSyncStore(context)
+                        val store = LanSyncStore(appCtx)
                         val oldPeer = store.listPeers().firstOrNull { it.deviceId == pc.deviceId }
                         if (oldPeer != null) {
                             store.savePeer(oldPeer.copy(host = pc.host, port = pc.port, deviceName = pc.deviceName.ifBlank { oldPeer.deviceName }))
                             pairedPeers = store.listPeers()
-                            if (foregroundActive) checkAndAutoSync(context, force = false)
+                            if (foregroundActive) checkAndAutoSync(appCtx, force = false)
                         }
                     }
                 }
             },
             onLost = { name ->
-                main.post { discovered = discovered.filterNot { it.serviceName == name } }
+                main.post {
+                    val nextDisc = discovered.filterNot { it.serviceName == name }
+                    discoveredSnapshot = nextDisc
+                    discovered = nextDisc
+                }
             },
             onError = { msg ->
                 main.post { errorMessage = msg }
@@ -157,6 +232,12 @@ object LanSyncCoordinator {
     fun stopDiscovery() {
         discovery?.stop()
         discovery = null
+    }
+
+    fun stopDiscoveryIfBackground() {
+        if (!foregroundActive) {
+            stopDiscovery()
+        }
     }
 
     fun pairWithDiscovered(context: Context, pc: DiscoveredPc, pin: String) {
@@ -238,9 +319,12 @@ object LanSyncCoordinator {
                     )
                 }
                 store.savePeer(peer)
+                LanSyncJobService.schedulePeriodic(appCtx)
                 main.post {
                     pairedPeers = store.listPeers()
-                    discovered = discovered.filterNot { it.deviceId == peer.deviceId }
+                    val nextDisc = discovered.filterNot { it.deviceId == peer.deviceId }
+                    discoveredSnapshot = nextDisc
+                    discovered = nextDisc
                     statusMessage = "Connected to ${peer.deviceName}. Starting first sync..."
                 }
                 runSyncForPeer(appCtx, peer, showIdleErrors = true)
@@ -258,6 +342,9 @@ object LanSyncCoordinator {
         store.removePeer(deviceId)
         lastPcStamps.remove(deviceId)
         pairedPeers = store.listPeers()
+        if (pairedPeers.isEmpty()) {
+            LanSyncJobService.cancelAll(context)
+        }
         if (pendingPlan?.peer?.deviceId == deviceId) {
             pendingPlan = null
             pendingConflicts = emptyList()
@@ -269,6 +356,10 @@ object LanSyncCoordinator {
         val appCtx = context.applicationContext
         appContext = appCtx
         libraryChangedCallback = libraryChangedCallback ?: onLibraryChanged
+        if (syncRunning.get()) {
+            activeSyncIsBackground = false
+            return
+        }
         val livePeer = livePeerFor(peer)
         phase = SyncPhase.SYNCING
         progressPercent = 0
@@ -286,63 +377,96 @@ object LanSyncCoordinator {
         statusMessage = ""
     }
 
-    fun cancelActiveSync() {
+    fun cancelActiveSync(onlyIfBackground: Boolean = false) {
+        if (onlyIfBackground && !activeSyncIsBackground) return
         activeEngine?.cancelRequested = true
-        statusMessage = "Cancelling..."
+        if (!onlyIfBackground) {
+            statusMessage = "Cancelling..."
+        }
     }
 
     private fun checkAndAutoSync(context: Context, force: Boolean) {
         val appCtx = context.applicationContext
-        if (!isOnWifi(appCtx)) return
+        if (!isWifiOrHotspotActive(appCtx)) return
         val peers = LanSyncStore(appCtx).listPeers()
         if (peers.isEmpty()) return
-        if (activeEngine != null) return
+        if (syncRunning.get()) return
 
         val shouldForce = force || localChangeDirty || forceSyncOnForeground
+        val seqAtStart = localChangeSeq.get()
         worker.execute {
-            if (!isOnWifi(appCtx)) return@execute
-            val client = LanSyncClient()
-            val store = LanSyncStore(appCtx)
-            var didAnySync = false
-            for (peer in store.listPeers()) {
-                val livePeer = livePeerFor(peer)
-                val info = try {
-                    client.fetchPublicInfo(livePeer.host, livePeer.port, expectedCertSha256 = livePeer.certSha256)
-                } catch (_: Exception) {
-                    continue
-                }
-                if (info.deviceName.isNotBlank() && info.deviceName != livePeer.deviceName) {
-                    store.savePeer(livePeer.copy(deviceName = info.deviceName))
-                    main.post { pairedPeers = store.listPeers() }
-                }
-                val prevStamp = lastPcStamps[livePeer.deviceId]
-                val stampChanged = info.syncStamp.isNotBlank() && info.syncStamp != prevStamp
-                if (shouldForce || prevStamp == null || stampChanged) {
-                    didAnySync = true
-                    runSyncForPeer(appCtx, livePeer.copy(deviceName = info.deviceName.ifBlank { livePeer.deviceName }), showIdleErrors = false)
-                    try {
-                        val after = client.fetchPublicInfo(livePeer.host, livePeer.port, expectedCertSha256 = livePeer.certSha256)
-                        if (after.syncStamp.isNotBlank()) lastPcStamps[livePeer.deviceId] = after.syncStamp
+            if (!isWifiOrHotspotActive(appCtx) || !syncRunning.compareAndSet(false, true)) return@execute
+            try {
+                val client = LanSyncClient()
+                val store = LanSyncStore(appCtx)
+                var didAnySync = false
+                var allSucceeded = true
+                for (peer in store.listPeers()) {
+                    val livePeer = livePeerFor(peer)
+                    val info = try {
+                        client.fetchPublicInfo(livePeer.host, livePeer.port, expectedCertSha256 = livePeer.certSha256)
                     } catch (_: Exception) {
+                        allSucceeded = false
+                        continue
+                    }
+                    if (info.deviceName.isNotBlank() && info.deviceName != livePeer.deviceName) {
+                        store.savePeer(livePeer.copy(deviceName = info.deviceName))
+                        main.post { pairedPeers = store.listPeers() }
+                    }
+                    val prevStamp = lastPcStamps[livePeer.deviceId]
+                    val stampChanged = info.syncStamp.isNotBlank() && info.syncStamp != prevStamp
+                    if (shouldForce || prevStamp == null || stampChanged) {
+                        didAnySync = true
+                        val ok = runSyncForPeerLocked(
+                            appCtx,
+                            livePeer.copy(deviceName = info.deviceName.ifBlank { livePeer.deviceName }),
+                            showIdleErrors = false,
+                            isBackground = !foregroundActive,
+                        )
+                        if (!ok) allSucceeded = false
                     }
                 }
-            }
-            if (didAnySync || !shouldForce) {
-                localChangeDirty = false
-                forceSyncOnForeground = false
+                if (didAnySync && allSucceeded && localChangeSeq.get() == seqAtStart) {
+                    localChangeDirty = false
+                    forceSyncOnForeground = false
+                }
+            } finally {
+                activeSyncIsBackground = false
+                syncRunning.set(false)
             }
         }
     }
 
-    private fun runSyncForPeer(context: Context, peer: PairedPcPeer, showIdleErrors: Boolean) {
+    private fun runSyncForPeer(
+        context: Context,
+        peer: PairedPcPeer,
+        showIdleErrors: Boolean,
+        isBackground: Boolean = false,
+    ) {
+        if (!syncRunning.compareAndSet(false, true)) return
+        try {
+            runSyncForPeerLocked(context, peer, showIdleErrors, isBackground)
+        } finally {
+            activeSyncIsBackground = false
+            syncRunning.set(false)
+        }
+    }
+
+    private fun runSyncForPeerLocked(
+        context: Context,
+        peer: PairedPcPeer,
+        showIdleErrors: Boolean,
+        isBackground: Boolean,
+    ): Boolean {
         val store = LanSyncStore(context)
         val engine = AndroidSyncEngine(context, store)
+        activeSyncIsBackground = isBackground
         activeEngine = engine
         main.post {
             phase = SyncPhase.SYNCING
             errorMessage = ""
         }
-        try {
+        return try {
             val summary = engine.runAutoSync(peer) { pct, msg ->
                 main.post {
                     progressPercent = pct
@@ -366,6 +490,7 @@ object LanSyncCoordinator {
                 statusMessage = buildDoneMessage(peer.deviceName, summary)
                 if (changedLocally) libraryChangedCallback?.invoke()
             }
+            true
         } catch (e: Exception) {
             main.post {
                 if (showIdleErrors) {
@@ -375,6 +500,7 @@ object LanSyncCoordinator {
                     phase = SyncPhase.IDLE
                 }
             }
+            false
         } finally {
             activeEngine = null
         }
@@ -395,14 +521,198 @@ object LanSyncCoordinator {
     }
 
     private fun livePeerFor(peer: PairedPcPeer): PairedPcPeer =
-        discovered.firstOrNull { it.deviceId == peer.deviceId }?.let {
+        discoveredSnapshot.firstOrNull { it.deviceId == peer.deviceId }?.let {
             peer.copy(host = it.host, port = it.port, deviceName = it.deviceName.ifBlank { peer.deviceName })
         } ?: peer
 
-    private fun isOnWifi(context: Context): Boolean {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
-        val net = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(net) ?: return false
-        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    /**
+     * Synchronous entry point invoked by [LanSyncJobService] when Moonlight is closed or backgrounded.
+     * Falls back to a brief mDNS lookup if the PC's LAN IP changed while the app was closed.
+     */
+    fun runBackgroundSync(context: Context, isCancelled: () -> Boolean) {
+        val appCtx = context.applicationContext
+        appContext = appCtx
+        if (!isWifiOrHotspotActive(appCtx) || isCancelled()) return
+        val store = LanSyncStore(appCtx)
+        val peers = store.listPeers()
+        if (peers.isEmpty() || !syncRunning.compareAndSet(false, true)) return
+
+        val seqAtStart = localChangeSeq.get()
+        try {
+            val client = LanSyncClient()
+            var needsDiscovery = false
+            val reachablePeers = ArrayList<Pair<PairedPcPeer, LanSyncClient.PublicInfo>>()
+            for (peer in peers) {
+                if (isCancelled()) return
+                val live = livePeerFor(peer)
+                val info = try {
+                    client.fetchPublicInfo(live.host, live.port, expectedCertSha256 = live.certSha256)
+                } catch (_: Exception) {
+                    null
+                }
+                if (info != null) {
+                    reachablePeers.add(live to info)
+                } else {
+                    needsDiscovery = true
+                }
+            }
+
+            if (needsDiscovery && !isCancelled()) {
+                val foundById = ConcurrentHashMap<String, DiscoveredPc>()
+                val latch = java.util.concurrent.CountDownLatch(1)
+                val targetIds = peers.map { it.deviceId }.toSet()
+                val disc = LanSyncDiscovery(appCtx)
+                try {
+                    disc.start(
+                        onFound = { pc ->
+                            if (pc.deviceId.isNotBlank()) {
+                                foundById[pc.deviceId] = pc
+                                if (foundById.keys.containsAll(targetIds)) latch.countDown()
+                            }
+                        },
+                        onLost = {},
+                        onError = { latch.countDown() },
+                    )
+                    latch.await(5L, java.util.concurrent.TimeUnit.SECONDS)
+                } catch (_: Exception) {
+                } finally {
+                    disc.stop()
+                }
+                for (peer in peers) {
+                    if (reachablePeers.any { it.first.deviceId == peer.deviceId }) continue
+                    val pc = foundById[peer.deviceId] ?: continue
+                    val updated = peer.copy(host = pc.host, port = pc.port, deviceName = pc.deviceName.ifBlank { peer.deviceName })
+                    val info = try {
+                        client.fetchPublicInfo(updated.host, updated.port, expectedCertSha256 = updated.certSha256)
+                    } catch (_: Exception) {
+                        continue
+                    }
+                    store.savePeer(updated)
+                    reachablePeers.add(updated to info)
+                }
+            }
+
+            if (reachablePeers.isEmpty()) return
+
+            var didAnySync = false
+            var allSucceeded = reachablePeers.size == peers.size
+            for ((peer, info) in reachablePeers) {
+                if (isCancelled() || !isWifiOrHotspotActive(appCtx)) return
+                val prevStamp = lastPcStamps[peer.deviceId]
+                val stampChanged = info.syncStamp.isNotBlank() && info.syncStamp != prevStamp
+                if (localChangeDirty || prevStamp == null || stampChanged) {
+                    didAnySync = true
+                    val ok = runSyncForPeerLocked(
+                        appCtx,
+                        peer.copy(deviceName = info.deviceName.ifBlank { peer.deviceName }),
+                        showIdleErrors = false,
+                        isBackground = true,
+                    )
+                    if (!ok) allSucceeded = false
+                }
+            }
+            if (didAnySync && allSucceeded && !isCancelled() && localChangeSeq.get() == seqAtStart) {
+                localChangeDirty = false
+            }
+        } finally {
+            activeSyncIsBackground = false
+            syncRunning.set(false)
+        }
     }
+
+    /**
+     * Returns true when a local Wi-Fi/Ethernet network is connected OR the phone's own mobile
+     * hotspot (SoftAP / tethering interface) is active.
+     */
+    internal fun isWifiOrHotspotActive(context: Context): Boolean {
+        val appCtx = context.applicationContext
+        val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (cm != null) {
+            try {
+                val activeCaps = cm.activeNetwork?.let(cm::getNetworkCapabilities)
+                if (activeCaps != null && (
+                        activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                            activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                        )
+                ) {
+                    return true
+                }
+            } catch (_: Exception) {
+            }
+            // Also scan all networks: local Wi-Fi without internet may not be the activeNetwork.
+            try {
+                @Suppress("DEPRECATION")
+                for (net in cm.allNetworks) {
+                    val caps = cm.getNetworkCapabilities(net) ?: continue
+                    if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                    ) {
+                        return true
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        if (isMobileHotspotEnabled(appCtx)) return true
+        return hasActiveLocalNetworkInterface()
+    }
+
+    private fun isMobileHotspotEnabled(appContext: Context): Boolean {
+        val wifi = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return false
+        try {
+            val method = wifi.javaClass.getDeclaredMethod("isWifiApEnabled")
+            method.isAccessible = true
+            if (method.invoke(wifi) as? Boolean == true) return true
+        } catch (_: Throwable) {
+        }
+        try {
+            val method = wifi.javaClass.getDeclaredMethod("getWifiApState")
+            method.isAccessible = true
+            val state = method.invoke(wifi) as? Int
+            if (state == WIFI_AP_STATE_ENABLED) return true
+        } catch (_: Throwable) {
+        }
+        return false
+    }
+
+    private fun hasActiveLocalNetworkInterface(): Boolean = try {
+        val ifaces = NetworkInterface.getNetworkInterfaces() ?: return false
+        var found = false
+        while (ifaces.hasMoreElements()) {
+            val iface = ifaces.nextElement()
+            val matched = try {
+                val name = iface.name.orEmpty()
+                val isUp = iface.isUp
+                val isLoopback = iface.isLoopback
+                var hasSiteLocalIpv4 = false
+                if (isUp && !isLoopback && LanSyncSchedule.isLocalNetworkInterfaceName(name)) {
+                    val addrs = iface.inetAddresses
+                    while (addrs.hasMoreElements()) {
+                        val addr = addrs.nextElement()
+                        if (addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress) {
+                            hasSiteLocalIpv4 = true
+                            break
+                        }
+                    }
+                }
+                LanSyncSchedule.shouldCountInterface(
+                    name = name,
+                    isUp = isUp,
+                    isLoopback = isLoopback,
+                    hasSiteLocalIpv4 = hasSiteLocalIpv4,
+                )
+            } catch (_: Exception) {
+                false
+            }
+            if (matched) {
+                found = true
+                break
+            }
+        }
+        found
+    } catch (_: Exception) {
+        false
+    }
+
+    private const val WIFI_AP_STATE_ENABLED = 13
 }

@@ -48,6 +48,7 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.scell.moonlight.sync.DiscoveredPc
 import com.scell.moonlight.sync.LanSyncCoordinator
+import com.scell.moonlight.sync.LanSyncSchedule
 import com.scell.moonlight.sync.PairedPcPeer
 import com.scell.moonlight.sync.SyncPhase
 import com.scell.moonlight.ui.activityViewModel
@@ -63,7 +64,7 @@ fun LanSyncSection() {
 
     DisposableEffect(Unit) {
         LanSyncCoordinator.startDiscovery(context)
-        onDispose { LanSyncCoordinator.stopDiscovery() }
+        onDispose { LanSyncCoordinator.stopDiscoveryIfBackground() }
     }
 
     var pinDialogPc by remember { mutableStateOf<DiscoveredPc?>(null) }
@@ -94,7 +95,7 @@ fun LanSyncSection() {
     val busy = phase == SyncPhase.PAIRING || phase == SyncPhase.PREVIEWING || phase == SyncPhase.SYNCING
 
     Text(
-        "Connect your PC once. After that, playlists and any missing songs in them sync automatically whenever both devices are on the same Wi-Fi.",
+        "Connect your PC once. After that, playlists and any missing songs in them check and sync automatically every 15 min (GMT: :00, :15, :30, :45) whenever Wi-Fi or mobile hotspot is on — even when Moonlight is closed or in the background.",
         color = tint.muted,
         fontSize = 13.sp,
         modifier = Modifier.padding(bottom = 12.dp),
@@ -139,6 +140,13 @@ fun LanSyncSection() {
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f),
+                )
+            }
+            if (LanSyncCoordinator.pairedPeers.isNotEmpty() && LanSyncCoordinator.nextScheduledCheckAtMs > 0L) {
+                Text(
+                    text = "Next GMT check: ${LanSyncSchedule.formatGmtTime(LanSyncCoordinator.nextScheduledCheckAtMs)} (Wi-Fi or hotspot)",
+                    color = tint.muted,
+                    fontSize = 11.sp,
                 )
             }
             if (phase == SyncPhase.SYNCING) {

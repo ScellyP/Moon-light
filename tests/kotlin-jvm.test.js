@@ -37,6 +37,7 @@ const groups = [
   { name: 'song cutting', sources: [src('Mp3Trim.kt'), test('Mp3TrimTest.kt')], mains: ['Mp3TrimTestKt'] },
   { name: 'undo trim', sources: [src('TrimUndo.kt'), test('TrimUndoTest.kt')], mains: ['TrimUndoTestKt'] },
   { name: 'cover fitting maths', sources: [path.join(root, 'app/src/main/java/com/scell/moonlight/player/ThumbnailMath.kt'), test('ThumbnailMathTest.kt')], mains: ['ThumbnailMathTestKt'] },
+  { name: 'lan sync schedule', sources: [src('sync/LanSyncSchedule.kt'), test('LanSyncScheduleTest.kt')], mains: ['LanSyncScheduleTestKt'] },
   { name: 'chapters', needsJson: true, sources: [src('Chapters.kt'), test('ChaptersTest.kt')], mains: ['ChaptersTestKt'] },
 ];
 

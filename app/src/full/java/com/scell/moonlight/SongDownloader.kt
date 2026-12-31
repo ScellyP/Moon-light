@@ -287,9 +287,39 @@ class SongDownloader private constructor(
         }
     }
 
-    /** Gets the bundled Python/yt-dlp/ffmpeg unpacked in the background (a few seconds, once per install). */
+    /** Gets the bundled Python/yt-dlp/ffmpeg unpacked in the background and refreshes yt-dlp nightly if due. */
     fun warmUp() {
-        pool.execute { ensureEngine() }
+        pool.execute {
+            if (ensureEngine() == null) {
+                refreshYtDlpIfDue()
+            }
+        }
+    }
+
+    /** Manually checks and updates bundled yt-dlp to the latest nightly build, reporting result on main thread. */
+    fun checkAndUpdateYtDlp(onResult: (Boolean, String) -> Unit) {
+        pool.execute {
+            val err = ensureEngine()
+            if (err != null) {
+                main.post { onResult(false, err) }
+                return@execute
+            }
+            val status = updateYtDlp()
+            val (ok, msg) = when (status) {
+                YoutubeDL.UpdateStatus.DONE -> {
+                    appContext.getSharedPreferences("song_downloader", android.content.Context.MODE_PRIVATE)
+                        .edit().putLong("ytdlpCheckedAt", System.currentTimeMillis()).apply()
+                    true to "yt-dlp updated to the latest nightly build"
+                }
+                YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> {
+                    appContext.getSharedPreferences("song_downloader", android.content.Context.MODE_PRIVATE)
+                        .edit().putLong("ytdlpCheckedAt", System.currentTimeMillis()).apply()
+                    true to "yt-dlp is already up to date"
+                }
+                else -> false to "Could not check yt-dlp updates (offline or blocked)"
+            }
+            main.post { onResult(ok, msg) }
+        }
     }
 
     fun release() {

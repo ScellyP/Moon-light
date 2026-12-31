@@ -52,6 +52,10 @@ class SongDownloader private constructor(
 
     fun warmUp() {}
 
+    fun checkAndUpdateYtDlp(onResult: (Boolean, String) -> Unit) {
+        onResult(false, NOT_INSTALLED)
+    }
+
     fun release() {}
 
     fun isBusy(): Boolean = false
