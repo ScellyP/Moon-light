@@ -43,19 +43,33 @@ function safeJoin(root, rel) {
   return resolvedTarget;
 }
 
-function serveFile(res, filePath, transform) {
-  if (filePath === null) {
+function isPathInside(root, candidate) {
+  if (typeof candidate !== 'string' || candidate.includes('\0')) return false;
+  const resolvedRoot = path.resolve(root);
+  const resolvedTarget = path.resolve(candidate);
+  return resolvedTarget === resolvedRoot || resolvedTarget.startsWith(resolvedRoot + path.sep);
+}
+
+function serveFile(res, filePath, transform, allowedRoot) {
+  const root = allowedRoot ? path.resolve(allowedRoot) : ROOT_DIR;
+  if (filePath === null || !isPathInside(root, filePath)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('403 Forbidden');
     return;
   }
-  fs.readFile(filePath, (err, data) => {
+  const resolvedPath = path.resolve(filePath);
+  if (!resolvedPath.startsWith(root + path.sep) && resolvedPath !== root) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('403 Forbidden');
+    return;
+  }
+  fs.readFile(resolvedPath, (err, data) => {
     if (err) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('404 Not Found: ' + filePath);
+      res.end('404 Not Found');
       return;
     }
-    const ext = path.extname(filePath).toLowerCase();
+    const ext = path.extname(resolvedPath).toLowerCase();
     const mime = MIME_TYPES[ext] || 'application/octet-stream';
     let output = data;
     if (transform && typeof transform === 'function') {
@@ -72,7 +86,14 @@ function serveFile(res, filePath, transform) {
 
 const server = http.createServer((req, res) => {
   const parsedUrl = url.parse(req.url, true);
-  let pathname = decodeURIComponent(parsedUrl.pathname);
+  let pathname;
+  try {
+    pathname = decodeURIComponent(parsedUrl.pathname || '/');
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('400 Bad Request');
+    return;
+  }
 
   // API: Run tests
   if (pathname === '/api/run-tests') {
@@ -95,7 +116,7 @@ const server = http.createServer((req, res) => {
 
   // Root -> Test Harness Dashboard
   if (pathname === '/' || pathname === '/index.html') {
-    serveFile(res, path.join(TEST_ENV_DIR, 'index.html'));
+    serveFile(res, path.join(TEST_ENV_DIR, 'index.html'), null, TEST_ENV_DIR);
     return;
   }
 
@@ -105,7 +126,7 @@ const server = http.createServer((req, res) => {
       const injection = '\n<script src="/test-environment/sample-library.js"></script>' +
                         '\n<script src="/test-environment/mock-android-bridge.js"></script>\n';
       return html.replace(/<head>/i, '<head>' + injection);
-    });
+    }, ASSETS_DIR);
     return;
   }
 
@@ -113,7 +134,7 @@ const server = http.createServer((req, res) => {
   if (pathname.startsWith('/app/')) {
     const rel = pathname.slice('/app/'.length);
     const target = safeJoin(ASSETS_DIR, rel);
-    serveFile(res, target);
+    serveFile(res, target, null, ASSETS_DIR);
     return;
   }
 
@@ -121,25 +142,30 @@ const server = http.createServer((req, res) => {
   if (pathname.startsWith('/test-environment/')) {
     const rel = pathname.slice('/test-environment/'.length);
     const target = safeJoin(TEST_ENV_DIR, rel);
-    serveFile(res, target);
+    serveFile(res, target, null, TEST_ENV_DIR);
     return;
   }
 
-  // Fallback: check test-environment then assets
-  const candidateTest = safeJoin(TEST_ENV_DIR, pathname);
-  if (candidateTest && fs.existsSync(candidateTest) && fs.statSync(candidateTest).isFile()) {
-    serveFile(res, candidateTest);
-    return;
+  // Fallback: check test-environment then assets (inline containment check for CodeQL)
+  const relPath = pathname.replace(/^\/+/, '');
+  const resolvedTest = path.resolve(TEST_ENV_DIR, relPath);
+  if (resolvedTest.startsWith(TEST_ENV_DIR + path.sep) && !relPath.includes('\0')) {
+    if (fs.existsSync(resolvedTest) && fs.statSync(resolvedTest).isFile()) {
+      serveFile(res, resolvedTest, null, TEST_ENV_DIR);
+      return;
+    }
   }
 
-  const candidateApp = safeJoin(ASSETS_DIR, pathname);
-  if (candidateApp && fs.existsSync(candidateApp) && fs.statSync(candidateApp).isFile()) {
-    serveFile(res, candidateApp);
-    return;
+  const resolvedApp = path.resolve(ASSETS_DIR, relPath);
+  if (resolvedApp.startsWith(ASSETS_DIR + path.sep) && !relPath.includes('\0')) {
+    if (fs.existsSync(resolvedApp) && fs.statSync(resolvedApp).isFile()) {
+      serveFile(res, resolvedApp, null, ASSETS_DIR);
+      return;
+    }
   }
 
   res.writeHead(404, { 'Content-Type': 'text/plain' });
-  res.end('404 Not Found: ' + pathname);
+  res.end('404 Not Found');
 });
 
 function handleRunTests(res) {
