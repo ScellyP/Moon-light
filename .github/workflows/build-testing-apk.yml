@@ -91,7 +91,7 @@ jobs:
       # in Actions storage indefinitely between the account's 0.5 GB included amount being checked. 3
       # days is enough to grab a build by hand soon after a push; the pre-release below is the lasting copy.
       - name: Upload standard testing release APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: moonlight-testing-release-apk-${{ github.run_number }}
           path: app/build/outputs/apk/lite/release/app-lite-release.apk
@@ -99,7 +99,7 @@ jobs:
           retention-days: 3
 
       - name: Upload downloader testing release APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: moonlight-testing-downloader-release-apk-${{ github.run_number }}
           path: app/build/outputs/apk/full/release/app-full-release.apk
