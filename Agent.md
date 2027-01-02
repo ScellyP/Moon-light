@@ -1,6 +1,6 @@
 # Agent.md — Developer / AI Guide
 
-This document describes how **Moonlight** works **today** (v2.02.01+, native Jetpack Compose).
+This document describes how **Moonlight** works **today** (v2.02.02+, native Jetpack Compose).
 For user-facing installation, features, and screenshots, see [README.md](README.md).
 For historical v1.x WebView/JavaScript notes and old changelogs, see [docs/HowItWorkedOld.md](docs/HowItWorkedOld.md).
 
@@ -86,7 +86,7 @@ Moon-light/
 ### Key Code Areas
 
 - **Core (`com.scell.moonlight`)**
-  - `PlaybackService.kt` — Media3 `MediaSessionService`, background playback, notification/lock-screen controls, `NativeCrossfade.kt`, `NativeAudioEffects.kt`.
+  - `PlaybackService.kt` — Media3 `MediaSessionService`, background playback, notification/lock-screen controls, `NativeCrossfade.kt`, `NativeAudioEffects.kt`. Waits 3 s on `onForegroundServiceStartNotAllowedException()` before showing the "Playback paused" notice (`PAUSED_NOTICE_ID = 4711`) and cancels it when playback is active.
   - `DownloadForegroundService.kt` — Keeps downloads alive in background with progress notification.
   - `SongLibrary.kt`, `SongEdits.kt`, `SongNames.kt`, `SongBackup.kt` — Playlist JSON files, non-destructive edit overlays, backups.
   - `Id3Tag.kt`, `Id3Title.kt`, `ReplayGainReader.kt`, `Mp3Trim.kt`, `TrimUndo.kt` — Audio metadata and lossless MP3 trimming.
@@ -105,14 +105,14 @@ Moon-light/
   - `PodcastHub.kt`, `SleepTimer.kt`, `VolumeGuard.kt`, `MoonPhase.kt`, `ThumbnailFit.kt`, `ThumbnailMath.kt`.
 
 - **Phone Sync (`com.scell.moonlight.sync`)**
-  - `LanSyncCoordinator.kt`, `LanSyncClient.kt`, `LanSyncDiscovery.kt`, `LanSyncStore.kt`, `LanSyncModels.kt` — mDNS discovery, QR/PIN pairing, 3-way sync with deleted-song tombstones first after initial sync.
+  - `LanSyncCoordinator.kt`, `LanSyncClient.kt`, `LanSyncDiscovery.kt`, `LanSyncStore.kt`, `LanSyncModels.kt` — mDNS discovery, QR/PIN pairing, 3-way sync with deleted-song tombstones first after initial sync. `LanSyncSection.kt` polls `/api/v1/info` every 5 s while open for real PC reachability status.
   - `LanSyncSchedule.kt`, `LanSyncAlarmReceiver.kt`, `LanSyncJobService.kt`, `AndroidSyncEngine.kt` — Background Wi-Fi/hotspot sync on 15-minute GMT boundaries.
 
 - **UI (`com.scell.moonlight.ui`)**
   - `ComposeActivity.kt` (main entry point), `ImportActivity.kt` (handles incoming `.moonlight` / shared links), `CrashReporter.kt`, `ViewModels.kt`.
   - `navigation/` — `Routes.kt`, `MoonlightNavHost.kt`, `MainBottomNavigation.kt`, `NowPlayingHost.kt`, `BottomChromeInset.kt`.
-  - `screens/` — `HomeScreen`, `SearchScreen`, `SongsScreen`, `NowPlayingScreen`, `DownloadScreen`, `PodcastsScreen`, `SettingsScreen`, `LanSyncSection`, `SpotifyImportScreen`, `MoonlightImportScreen`, `PlaylistManager`, `BackupSection`, `DuplicateSection`, `CoverSection`, `FitCoversSection`, `AccentPicker`, `ColorWheel`, `DockOrderDialog`, `YtmBrowse`, `YtmUi`.
-  - `components/` — `MiniPlayer`, `PlayerSheet`, `QueueSheet`, `SeekBar`, `SongRow`, `SongSheet`, `SleepTimerSheet`, `Starfield`, `StartupDialogs`, `TrackCover`, `TrimDialog`, `DragReorder`, `MultiSelect`, `Motion`, `UrlImage`.
+  - `screens/` — `HomeScreen`, `SearchScreen`, `SongsScreen`, `NowPlayingScreen`, `DownloadScreen`, `PodcastsScreen`, `SettingsScreen` (includes GitHub repository link in About and updates), `LanSyncSection`, `SpotifyImportScreen`, `MoonlightImportScreen`, `PlaylistManager`, `BackupSection`, `DuplicateSection`, `CoverSection`, `FitCoversSection`, `AccentPicker`, `ColorWheel`, `DockOrderDialog`, `YtmBrowse`, `YtmUi`.
+  - `components/` — `MiniPlayer`, `PlayerSheet`, `QueueSheet`, `SeekBar`, `SongRow`, `SongSheet`, `SleepTimerSheet`, `Starfield`, `StartupDialogs` (LoginGate, Welcome, What's New, and 2nd-launch GitHub star prompt), `TrackCover`, `TrimDialog`, `DragReorder`, `MultiSelect`, `Motion`, `UrlImage`.
   - `theme/` — `Theme.kt`, `Color.kt`, `Type.kt`, `AccentPalette.kt`, `CoverTint.kt`.
   - `icons/MoonIcons.kt` — Custom vector icons.
 
