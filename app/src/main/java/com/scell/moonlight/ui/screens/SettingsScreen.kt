@@ -310,6 +310,16 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
                     "Looks for a newer build when the app opens (at most every 6 hours) and downloads it on Wi-Fi. Installing always waits for your tap.",
                     com.scell.moonlight.player.AppUpdate.auto,
                 ) { com.scell.moonlight.player.AppUpdate.changeAuto(it) }
+                val repoUrl = "https://github.com/${com.scell.moonlight.player.AppUpdate.repo}"
+                TextButton("GitHub repository", tint.accent) {
+                    try {
+                        context.startActivity(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(repoUrl))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    } catch (_: Exception) { /* no browser installed */ }
+                }
+                Text("github.com/${com.scell.moonlight.player.AppUpdate.repo}", color = tint.muted, fontSize = 12.sp)
 
                 SectionTitle("About")
                 val version = remember(context) {
