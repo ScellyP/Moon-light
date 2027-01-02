@@ -158,7 +158,7 @@ fun SongsScreen(onBack: () -> Unit, vm: PlayerViewModel = activityViewModel()) {
                                 Modifier.size(48.dp).clickable(role = Role.Button) {
                                     if (tracks.isNotEmpty()) {
                                         if (!state.shuffle) PlayerController.toggleShuffle()
-                                        PlayerController.startShuffle(tracks.map { it.id }, source = selected)
+                                        PlayerController.startShuffle(tracks.map { it.id }, source = listName)
                                     }
                                 },
                                 contentAlignment = Alignment.Center,
