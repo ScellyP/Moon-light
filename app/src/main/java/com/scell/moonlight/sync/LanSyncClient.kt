@@ -259,6 +259,24 @@ class LanSyncClient {
         urlPath: String,
         payload: JSONObject,
     ): JSONObject {
+        return postJsonInternal(peer, urlPath, payload, allowNotFound = false) ?: JSONObject()
+    }
+
+    /** Posts JSON and returns null when the server returns HTTP 404 (older peer without endpoint). */
+    fun postJsonAllowNotFound(
+        peer: PairedPcPeer,
+        urlPath: String,
+        payload: JSONObject,
+    ): JSONObject? {
+        return postJsonInternal(peer, urlPath, payload, allowNotFound = true)
+    }
+
+    private fun postJsonInternal(
+        peer: PairedPcPeer,
+        urlPath: String,
+        payload: JSONObject,
+        allowNotFound: Boolean,
+    ): JSONObject? {
         val conn = openPinned(
             url = "https://${peer.host}:${peer.port}$urlPath",
             method = "POST",
@@ -275,6 +293,7 @@ class LanSyncClient {
             val code = conn.responseCode
             val body = readBody(conn, code)
             if (code == 401) throw SecurityException("This phone is no longer connected to the PC. Please connect again.")
+            if (allowNotFound && code == 404) return null
             if (code !in 200..299) throw IllegalStateException("Could not sync with PC (error $code)")
             if (body.isBlank()) JSONObject() else JSONObject(body)
         } finally {

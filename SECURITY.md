@@ -10,4 +10,3 @@ soon as possible; fixes ship as a normal numbered release (see `docs/RELEASING.m
 
 - The Android app (`com.scell.moonlight`) in the latest GitHub Release.
 - The build and release workflows in `.github/workflows`.
-- `test-environment/` is a local development helper (not part of the app); reports about it are welcome too.

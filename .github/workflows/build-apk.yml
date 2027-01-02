@@ -5,6 +5,8 @@ on:
     branches: [ main, master ]
   workflow_dispatch: {}
 
+permissions: {}
+
 # One release build at a time: a second push waits for the first instead of racing it for the same tag.
 concurrency:
   group: build-apk

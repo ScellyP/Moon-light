@@ -238,6 +238,30 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
                         "When a download fails or gets stuck, save what yt-dlp printed to Moonlight/download-errors.log, so a one-off problem can be looked at later. Off by default.",
                         AppSettings.logDownloads,
                     ) { AppSettings.changeLogDownloads(it) }
+                    SectionTitle("yt-dlp engine")
+                    var ytdlpBusy by remember { mutableStateOf(false) }
+                    var ytdlpMsg by remember { mutableStateOf("") }
+                    Text(
+                        "Moonlight automatically refreshes yt-dlp nightly builds every 6 hours. You can also check manually if a download stops working.",
+                        color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp),
+                    )
+                    TextButton(
+                        if (ytdlpBusy) "Updating yt-dlp..." else "Update yt-dlp now",
+                        if (ytdlpBusy) tint.muted else tint.accent,
+                    ) {
+                        if (!ytdlpBusy) {
+                            ytdlpBusy = true
+                            ytdlpMsg = ""
+                            com.scell.moonlight.SongDownloader.getInstance(context.applicationContext)
+                                .checkAndUpdateYtDlp { _, msg ->
+                                    ytdlpBusy = false
+                                    ytdlpMsg = msg
+                                }
+                        }
+                    }
+                    if (ytdlpMsg.isNotEmpty()) {
+                        Text(ytdlpMsg, color = tint.muted, fontSize = 13.sp)
+                    }
                 }
                 }
                 "YouTube Music" -> {

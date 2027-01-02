@@ -66,6 +66,16 @@ object MoonIcons {
         )
     }
 
+    /** A simple desktop monitor, used for Phone Sync's "PC" device rows and hero icon. */
+    val Monitor: ImageVector by lazy {
+        build(
+            "monitor", false,
+            "M4 5.5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z",
+            "M9 20.5h6",
+            "M12 16.5v4",
+        )
+    }
+
     val Grip: ImageVector by lazy { build("grip", false, "M4.5 8h15M4.5 12h15M4.5 16h15") }
     val Timer: ImageVector by lazy { build("timer", false, "M4.5 13.5a7.5 7.5 0 1 0 15 0a7.5 7.5 0 1 0 -15 0", "M12 13.5V9.5", "M10 3h4", "M12 3v3") }
     val Download: ImageVector by lazy { build("download", false, "M12 4.5v10.2M7.6 10.4 12 14.8l4.4-4.4M5 19.5h14") }

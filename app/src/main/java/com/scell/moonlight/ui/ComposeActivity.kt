@@ -155,6 +155,7 @@ class ComposeActivity : ComponentActivity() {
         com.scell.moonlight.player.SettingsBackup.restoreChannelsIfFresh(this)
         com.scell.moonlight.player.YtAccount.bind(youTubeSignIn.status(), { youTubeSignIn.start() }, { youTubeSignIn.signOut() })
         com.scell.moonlight.player.AppUpdate.start(this)
+        com.scell.moonlight.sync.LanSyncCoordinator.initBackgroundSupport(applicationContext)
         attachDownloader()
         com.scell.moonlight.player.ShareIntake.handle(intent)
         if (android.os.Build.VERSION.SDK_INT >= 33 &&

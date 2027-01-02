@@ -47,7 +47,13 @@ object AudioImport {
 
             // Single-file equivalent of the full LibraryScanner pass: registers this one song and
             // puts it in Unsorted unless it is already in some other, non-built-in playlist.
-            SongLibrary.ensureUnsortedStateForRef(dest.name, dest.nameWithoutExtension, dest.length())
+            val lib = SongLibrary(
+                File("/storage/emulated/0/Novel/Audio"),
+                songsDir,
+                File("/storage/emulated/0/Moonlight/playlists"),
+            )
+            val ref = lib.refFor(dest) ?: "${SongLibrary.SONGS_PREFIX}/${dest.name}"
+            lib.ensureUnsortedStateForRef(ref, dest.nameWithoutExtension, dest.length())
             SongLibrary.onLibraryChanged?.invoke()
             Result(dest.name, "Added \"${dest.nameWithoutExtension}\" to your songs.")
         } catch (e: Exception) {
