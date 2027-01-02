@@ -1,6 +1,8 @@
 package com.scell.moonlight.ui.components
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -41,6 +44,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scell.moonlight.player.AppSettings
+import com.scell.moonlight.player.AppUpdate
 import com.scell.moonlight.ui.theme.LocalTint
 
 /**
@@ -68,6 +72,22 @@ fun StartupDialogs() {
     }
     if (prefs.getString("whatsNewSeen", null) == null) prefs.edit().putString("whatsNewSeen", version).apply()
     if (!prefs.getBoolean("welcomeDone", false) && AppSettings.userName.isNotBlank()) prefs.edit().putBoolean("welcomeDone", true).apply()
+    val launchCount = remember {
+        val next = prefs.getInt("launchCount", 0) + 1
+        prefs.edit().putInt("launchCount", next).apply()
+        next
+    }
+    val starDone = prefs.getBoolean("starDone", false)
+    val nextStarLaunch = prefs.getInt("nextStarLaunch", 2)
+    var askStar by remember { mutableStateOf(!starDone && launchCount >= nextStarLaunch) }
+    fun finishStarPrompt() {
+        prefs.edit().putBoolean("starDone", true).apply()
+        askStar = false
+    }
+    fun remindStarLater() {
+        prefs.edit().putInt("nextStarLaunch", launchCount + 2).apply()
+        askStar = false
+    }
 
     com.scell.moonlight.player.PodcastHub.ended?.let { e ->
         AlertDialog(
@@ -128,6 +148,41 @@ fun StartupDialogs() {
             },
             confirmButton = { TextButton(onClick = { prefs.edit().putString("whatsNewSeen", version).apply(); notes = null }) { Text("Got it", color = tint.accent) } },
         )
+    } else if (askStar) {
+        val repoUrl = "https://github.com/${AppUpdate.repo}"
+        androidx.compose.ui.window.Dialog(onDismissRequest = { remindStarLater() }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 320.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(androidx.compose.ui.graphics.lerp(tint.bg, tint.text, 0.10f))
+                    .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
+            ) {
+                Text("Please star us!", color = tint.text, fontSize = 22.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "If you like Moonlight, please take a minute of your time and leave us a star on GitHub! It helps us out a ton.\nThank you for your support!",
+                    color = tint.muted,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                    modifier = Modifier.padding(top = 16.dp, bottom = 20.dp),
+                )
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = {
+                        finishStarPrompt()
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(repoUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Exception) { /* no browser installed */ }
+                    }) { Text("Star on GitHub", color = tint.accent, fontWeight = FontWeight.SemiBold) }
+                    TextButton(onClick = { remindStarLater() }) {
+                        Text("Remind me later", color = tint.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(onClick = { finishStarPrompt() }) {
+                        Text("No thanks", color = tint.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
     }
 }
 
