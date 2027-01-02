@@ -3,6 +3,7 @@
 // Only list what changed in THIS version (since the previous release), not the app's whole history.
 
 ## Highlights
+- Fixed a false "Playback paused" notification; Phone Sync shows the real PC status
 - Added 2nd-launch GitHub star prompt and repository link in App updates
 - Phone Sync now shows whether your PC is actually reachable
 - Phone Sync has a new device picker screen

@@ -253,6 +253,7 @@ class PlaybackService : MediaSessionService() {
 
         // How long the service may sit with nothing playing before it
         // shuts itself (and its notification) down.
+        private const val PAUSED_NOTICE_ID = 4711
         private const val IDLE_STOP_MS = 10 * 60 * 1000L
 
         /**
@@ -286,6 +287,12 @@ class PlaybackService : MediaSessionService() {
         // resumes with the screen off). Media3 reports it here instead of crashing; tell the user how to bring it back.
         setListener(object : Listener {
             override fun onForegroundServiceStartNotAllowedException() {
+                // Android can refuse the foreground start while the song keeps playing. Wait a moment, and
+                // only say "Playback paused" if nothing is playing by then.
+                idleHandler.postDelayed({ if (!playingNow) showPausedNotice() }, 3_000)
+            }
+
+            private fun showPausedNotice() {
                 try {
                     val nm = androidx.core.app.NotificationManagerCompat.from(this@PlaybackService)
                     if (!nm.areNotificationsEnabled()) return
@@ -306,7 +313,7 @@ class PlaybackService : MediaSessionService() {
                         .setContentText("Tap to open Moonlight and keep playing")
                         .setContentIntent(open).setAutoCancel(true).build()
                     @Suppress("MissingPermission")
-                    nm.notify(4711, n)
+                    nm.notify(PAUSED_NOTICE_ID, n)
                 } catch (e: Exception) { /* nothing more can be done from here */ }
             }
         })
@@ -422,7 +429,10 @@ class PlaybackService : MediaSessionService() {
             return
         }
         playingNow = isPlaybackActive(p)
-        if (playingNow) muteHeldSince = 0L   // playing again, whoever started it
+        if (playingNow) {
+            muteHeldSince = 0L   // playing again, whoever started it
+            androidx.core.app.NotificationManagerCompat.from(this).cancel(PAUSED_NOTICE_ID)
+        }
         if (!playingNow) idleHandler.postDelayed(idleStopRunnable, if (heldByMute()) MUTE_HOLD_MS else IDLE_STOP_MS)
     }
 
