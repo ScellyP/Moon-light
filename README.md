@@ -25,7 +25,7 @@ Plays the music already on your phone, keeps going in the background, streams an
 
 Moonlight began as the music panel of my **Novel Reader** app and grew into an app of its own, with its own package (`com.scell.moonlight`), signed APKs, and in-app updates from GitHub Releases.
 
-In **v2.00.00**, Moonlight moved from its original WebView/JavaScript UI to a **native Jetpack Compose** interface (`docs/COMPOSE_MIGRATION.md`), keeping existing library data, playlists, settings backups, and the `ScellyP/Moon-light` signing and release system.
+In **v2.00.00**, Moonlight moved from its original WebView/JavaScript UI to a **native Jetpack Compose** interface, keeping existing library data, playlists, settings backups, and the `ScellyP/Moon-light` signing and release system.
 
 It is a **learning project**. I built it to learn how an Android app, native UI, background audio, media downloading, and CI/CD fit together. AI helped a lot along the way; exactly how, and which parts I wrote myself, is described in the [AI disclosure](#-ai-disclosure).
 
@@ -133,7 +133,8 @@ It is a **learning project**. I built it to learn how an Android app, native UI,
 | <img src="docs/queue.jpg" width="200"><br><br>**Queue** | • Visible "up next" queue<br>• Drag the grip to reorder, swipe left to remove |
 | <img src="docs/download.jpg" width="200"><br><br>**Download Tab** | • Paste video or playlist links<br>• Bulk edit & cover crop<br>• Step-by-step placement wizard |
 | <img src="docs/podcasts.jpg" width="200"><br><br>**Podcasts** | • Follow YouTube channels<br>• Auto-download, per-channel speed & retention |
-| <img src="docs/settings.jpg" width="200"><br><br>**Settings** | • Display, sky effects & light theme<br>• Cover colours & accent colour wheel<br>• Playback, Spotify import, library & updates |
+| <img src="docs/phone-sync.jpg" width="200"><br><br>**Phone Sync** | • Pair with Moonlight for Windows via QR or PIN<br>• Device picker & custom phone name<br>• Auto-sync playlists and missing songs over Wi-Fi |
+| <img src="docs/settings.jpg" width="200"><br><br>**Settings** | • Display, sky effects & light theme<br>• Cover colours & accent colour wheel<br>• Playback, Downloader extension, Phone Sync & updates |
 
 ---
 
@@ -186,7 +187,7 @@ The `.txt` files are plain, tab-separated text with a `#` comment header, so the
 | UI | **Jetpack Compose** (BOM 2024.06.00), Material 3, Navigation Compose, Core SplashScreen |
 | Native | **Kotlin**, compileSdk/targetSdk 34, minSdk 24 |
 | Playback | **Media3 ExoPlayer 1.4.1** + **media3-session** |
-| Downloads | **youtubedl-android 0.18.1** (yt-dlp + Python + ffmpeg) |
+| Downloads | **youtubedl-android 0.18.1** (`full` flavor only — yt-dlp + Python + ffmpeg) |
 | Sign-in | Android `WebView` (`YouTubeSignIn.kt`, used only for Google login cookies) |
 | Build / CI | Gradle 8.7 (AGP 8.5.2, Kotlin 1.9.24), Java 17, **GitHub Actions** |
 | Shrinking | R8 (`minifyEnabled true`, `-dontobfuscate` so stack traces stay readable) |
@@ -203,6 +204,7 @@ The `.txt` files are plain, tab-separated text with a `#` comment header, so the
 │  │   Podcasts, Settings, Spotify)  ├─ Ytm, YtHome, YtStream, YtSync│
 │  ├─ components/ (MiniPlayer,       ├─ PlaybackService (Media3)    │
 │  │   SongRow, SongSheet, SeekBar)  ├─ PodcastHub, Podcasts         │
+│  │                                 ├─ LanSync* (sync/)             │
 │  └─ theme/ & navigation/           └─ AppUpdate, UpdateJobService  │
 │                                                                    │
 └────────────────────────────────────────────────────────────────────┘
@@ -213,24 +215,30 @@ The `.txt` files are plain, tab-separated text with a `#` comment header, so the
 ```
 Moon-light/
 ├── app/
-│   ├── build.gradle                              App config, version (appVersion), CI signing
-│   └── src/main/
-│       ├── java/com/scell/moonlight/
-│       │   ├── ui/                               Compose screens, components, navigation, theme
-│       │   ├── player/                           State, scanner, queue, download wizard, updater, YTM
-│       │   └── *.kt                              PlaybackService, SongDownloader, Podcasts, tags, etc.
-│       ├── assets/whats-new.txt                  Release notes shown after an update
-│       ├── res/                                  Icons, splash screen, themes
-│       └── AndroidManifest.xml
-├── docs/                                         COMPOSE_MIGRATION.md & README screenshots
+│   ├── build.gradle                              App config, version (appVersion), lite/full flavors, signing
+│   └── src/
+│       ├── main/
+│       │   ├── java/com/scell/moonlight/
+│       │   │   ├── ui/                           Compose screens, components, navigation, theme, icons
+│       │   │   ├── player/                       State, scanner, queue, download wizard, updater, YTM
+│       │   │   ├── sync/                         Phone Sync (mDNS discovery, client, scheduler, store)
+│       │   │   └── *.kt                          PlaybackService, Podcasts, tags, backup, trimming
+│       │   ├── assets/whats-new.txt              Release notes shown after an update
+│       │   ├── res/                              Icons, splash screen, themes
+│       │   └── AndroidManifest.xml
+│       ├── lite/java/com/scell/moonlight/        Stub SongDownloader (default lightweight APK)
+│       └── full/java/com/scell/moonlight/        Full SongDownloader (yt-dlp + FFmpeg) & DownloadLog
+├── docs/                                         RELEASING.md, SECURITY_SETUP.md, HowItWorkedOld.md, screenshots
 ├── tests/                                        release-check.js + Kotlin JVM tests (tests/jvm)
-├── tools/                                        release.ps1 / release.sh, release-notes.js
-├── test-environment/                             Legacy WebView PC harness (v1.x only)
-├── tools/update-moonlight.sh                     Termux updater
-├── .github/workflows/
-│   ├── build-apk.yml                             CI: build, sign with secrets, publish Release
-│   └── build-testing-apk.yml                     CI: Testing branch pre-release (.testing package)
-├── Agent.md                                      Developer / AI-assistant notes and change log
+├── tools/                                        release.ps1 / release.sh, release-notes.js, update-moonlight.sh, browse_spike.py
+├── .github/
+│   ├── dependabot.yml                            Automated dependency update checks
+│   └── workflows/
+│       ├── build-apk.yml                         CI: build lite/full, sign with secrets, publish Release
+│       ├── build-testing-apk.yml                 CI: Testing branch pre-release (.testing package)
+│       └── codeql.yml                            CI: CodeQL security scanning
+├── Agent.md                                      Current architecture & developer/AI guide
+├── SECURITY.md                                   Vulnerability reporting policy
 └── README.md
 ```
 
@@ -243,8 +251,9 @@ Moon-light/
 ```bash
 git clone https://github.com/ScellyP/Moon-light.git
 cd Moon-light
-./gradlew assembleDebug        # APK at app/build/outputs/apk/debug/app-debug.apk
-./gradlew assembleRelease      # minified release build
+./gradlew assembleLiteDebug      # Standard debug APK (no downloader)
+./gradlew assembleLiteRelease    # Standard minified release APK
+./gradlew assembleFullRelease    # Downloader edition (bundles yt-dlp + FFmpeg)
 ```
 
 **Signing:** the key is **not** in the repo. CI reads four secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) for live builds, and `TESTING_*` secrets for `Testing` branch builds (`com.scell.moonlight.testing`). Without them, the build falls back to Android's debug key—that APK installs fine, but it **cannot update** an app installed from a build signed with the real key.
@@ -263,7 +272,7 @@ The Compose UI and playback/download flows are verified through CI builds and ma
 - CI signs the APK with the live secrets and publishes `moonlight-vX.Y.Z.apk` as a GitHub Release, which is what the in-app updater reads.
 - Pushes to the `Testing` branch containing a version number in the commit message trigger `.github/workflows/build-testing-apk.yml` to publish a side-by-side `Moonlight Testing` (`com.scell.moonlight.testing`) pre-release.
 
-See [`Agent.md`](Agent.md) and [`docs/COMPOSE_MIGRATION.md`](docs/COMPOSE_MIGRATION.md) for developer notes.
+See [`Agent.md`](Agent.md) for current architecture and developer notes (and [`docs/HowItWorkedOld.md`](docs/HowItWorkedOld.md) for archived v1.x WebView history).
 
 ---
 
@@ -290,7 +299,7 @@ This project was built **with AI assistance**. It is a learning project, and her
 | **Owner's role** | Defined features, UI/UX direction, tested builds on real Android devices, reviewed diffs, and decided what shipped |
 | **Accountability** | I am responsible for this project's content, accuracy, and fitness for purpose |
 
-`Agent.md` and `docs/COMPOSE_MIGRATION.md` document the project structure and migration notes.
+[`Agent.md`](Agent.md) documents the current project structure and developer conventions; archived v1.x notes live in [`docs/HowItWorkedOld.md`](docs/HowItWorkedOld.md).
 
 ---
 
