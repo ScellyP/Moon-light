@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.scell.moonlight.sync.DiscoveredPc
+import com.scell.moonlight.sync.LanSyncClient
 import com.scell.moonlight.sync.LanSyncCoordinator
 import com.scell.moonlight.sync.LanSyncSchedule
 import com.scell.moonlight.sync.PairedPcPeer
@@ -63,6 +65,9 @@ import com.scell.moonlight.ui.activityViewModel
 import com.scell.moonlight.ui.icons.MoonIcons
 import com.scell.moonlight.ui.theme.LocalTint
 import com.scell.moonlight.ui.theme.Tint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
@@ -117,11 +122,30 @@ fun LanSyncSection() {
     val peers = LanSyncCoordinator.pairedPeers
     val nearbyPcs = LanSyncCoordinator.discovered.filterNot { LanSyncCoordinator.isAlreadyPaired(it, peers) }
 
+    // Which paired PCs answer right now, asked again every 5 s while this screen is open.
+    // null = the first check has not finished yet.
+    var lanOn by remember { mutableStateOf(true) }
+    val reachable by produceState<Set<String>?>(initialValue = null, peers) {
+        while (true) {
+            value = withContext(Dispatchers.IO) {
+                lanOn = LanSyncCoordinator.isWifiOrHotspotActive(context.applicationContext)
+                if (!lanOn) emptySet() else peers.filter { peer ->
+                    val live = LanSyncCoordinator.livePeerFor(peer)
+                    runCatching {
+                        LanSyncClient().fetchPublicInfo(live.host, live.port, expectedCertSha256 = live.certSha256)
+                    }.getOrNull()?.deviceId == peer.deviceId
+                }.map { it.deviceId }.toSet()
+            }
+            delay(5_000)
+        }
+    }
+    val online = peers.filter { reachable?.contains(it.deviceId) == true }
+
     val statusColor = when {
-        LanSyncCoordinator.errorMessage.isNotBlank() || phase == SyncPhase.ERROR -> Color(0xFFEB5757)
-        busy -> Color(0xFFF2C94C)
-        peers.isNotEmpty() -> Color(0xFF1DB954)
-        else -> tint.muted
+        !lanOn -> Color(0xFFEB5757)
+        busy || (reachable == null && peers.isNotEmpty()) -> Color(0xFFF2C94C)
+        online.isNotEmpty() -> Color(0xFF1DB954)
+        else -> Color(0xFFEB5757)
     }
 
     // --- Hero: the device picker's headline, the way Spotify Connect leads with what you're
@@ -146,7 +170,7 @@ fun LanSyncSection() {
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            text = if (peers.isNotEmpty()) (LanSyncCoordinator.statusMessage.takeIf { busy && it.isNotBlank() } ?: peers.first().deviceName) else "No PC connected",
+            text = if (peers.isNotEmpty()) (LanSyncCoordinator.statusMessage.takeIf { busy && it.isNotBlank() } ?: (online.firstOrNull() ?: peers.first()).deviceName) else "No PC connected",
             color = tint.text,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
@@ -159,10 +183,13 @@ fun LanSyncSection() {
             Box(Modifier.size(7.dp).clip(CircleShape).background(statusColor))
             Text(
                 text = when {
+                    !lanOn -> "Wi-Fi and hotspot are off"
                     LanSyncCoordinator.errorMessage.isNotBlank() -> LanSyncCoordinator.errorMessage
-                    peers.size > 1 -> "${peers.size} PCs connected"
-                    peers.isNotEmpty() -> "Connected \u2022 syncs automatically"
-                    else -> "Connect a PC to start syncing"
+                    peers.isEmpty() -> "Connect a PC to start syncing"
+                    reachable == null -> "Checking..."
+                    online.isEmpty() -> "Not connected \u2022 PC not reachable"
+                    online.size > 1 -> "${online.size} PCs connected"
+                    else -> "Connected \u2022 syncs automatically"
                 },
                 color = if (LanSyncCoordinator.errorMessage.isNotBlank()) Color(0xFFEB5757) else tint.muted,
                 fontSize = 13.sp,
@@ -171,7 +198,7 @@ fun LanSyncSection() {
         }
         if (peers.isNotEmpty() && LanSyncCoordinator.nextScheduledCheckAtMs > 0L && !busy) {
             Text(
-                text = "Next check ${LanSyncSchedule.formatGmtTime(LanSyncCoordinator.nextScheduledCheckAtMs)} GMT",
+                text = "Next check ${LanSyncSchedule.formatGmtTime(LanSyncCoordinator.nextScheduledCheckAtMs)}",
                 color = tint.muted,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(top = 2.dp),
@@ -228,7 +255,8 @@ fun LanSyncSection() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            DeviceRowIcon(connected = true, tint = tint)
+                            val isOnline = reachable?.contains(peer.deviceId) == true
+                            DeviceRowIcon(connected = isOnline, tint = tint)
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     peer.deviceName,
@@ -240,7 +268,11 @@ fun LanSyncSection() {
                                 )
                                 Text(subtitle, color = tint.muted, fontSize = 12.sp)
                             }
-                            Icon(MoonIcons.Check, contentDescription = "Connected", tint = Color(0xFF1DB954), modifier = Modifier.size(18.dp))
+                            if (isOnline) {
+                                Icon(MoonIcons.Check, contentDescription = "Connected", tint = Color(0xFF1DB954), modifier = Modifier.size(18.dp))
+                            } else {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFEB5757)))
+                            }
                         }
                         AnimatedVisibility(visible = expanded, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                             Row(

@@ -3,6 +3,7 @@
 // Only list what changed in THIS version (since the previous release), not the app's whole history.
 
 ## Highlights
+- Phone Sync now shows whether your PC is actually reachable
 - Phone Sync has a new device picker screen
 - **Optional Downloader extension** — Moonlight now ships lightweight by default; install the Downloader extension anytime in **Settings → Downloads** and future app updates keep it automatically
 - **Simpler Phone Sync** — Cleaner sync screen with IP addresses hidden by default, custom device naming, and automatic missing-song downloads after pairing once

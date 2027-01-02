@@ -521,7 +521,7 @@ object LanSyncCoordinator {
         }
     }
 
-    private fun livePeerFor(peer: PairedPcPeer): PairedPcPeer =
+    internal fun livePeerFor(peer: PairedPcPeer): PairedPcPeer =
         discoveredSnapshot.firstOrNull { it.deviceId == peer.deviceId }?.let {
             peer.copy(host = it.host, port = it.port, deviceName = it.deviceName.ifBlank { peer.deviceName })
         } ?: peer
