@@ -49,9 +49,8 @@ object MoonPhase {
         val top = "$cx ${cy - r}"
         val bottom = "$cx ${cy + r}"
         val limbSweep = if (waxing) 1 else 0
-        val factor = if (c > 0) c.pow(1.8) * 0.45 else c
-        val rx = r * abs(factor)
-        val termSweep = if (waxing) (if (factor > 0) 0 else 1) else (if (factor > 0) 1 else 0)
+        val rx = r * abs(c)
+        val termSweep = if (waxing) (if (c > 0) 0 else 1) else (if (c > 0) 1 else 0)
         val term = if (rx < .5) "L $top" else "A ${"%.2f".format(java.util.Locale.US, rx)} $r 0 0 $termSweep $top"
         return "M $top A $r $r 0 0 $limbSweep $bottom $term Z"
     }

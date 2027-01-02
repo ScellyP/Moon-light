@@ -71,7 +71,7 @@ fun MiniPlayer(state: PlayerState, onOpen: () -> Unit, modifier: Modifier = Modi
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 8.dp, end = 6.dp),
+            modifier = Modifier.fillMaxWidth().height(54.dp).padding(start = 8.dp, end = 6.dp),
         ) {
             Cover(track.id, textColor)
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {

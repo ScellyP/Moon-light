@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -79,6 +80,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
         confirmButton = { androidx.compose.material3.TextButton(onClick = { chooseFile = false; filePicker.launch("*/*") }) { Text("Choose file") } },
         dismissButton = {
             Row {
+                androidx.compose.material3.TextButton(onClick = { chooseFile = false }) { Text("Cancel") }
                 androidx.compose.material3.TextButton(onClick = {
                     chooseFile = false
                     val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -87,12 +89,11 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
                     if (parsed == null) android.widget.Toast.makeText(context, "No playlist text on the clipboard", android.widget.Toast.LENGTH_LONG).show()
                     else com.scell.moonlight.player.MoonlightFile.pending = parsed
                 }) { Text("Paste") }
-                androidx.compose.material3.TextButton(onClick = { chooseFile = false }) { Text("Cancel") }
             }
         },
     )
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(56.dp)) {
             Box(
                 Modifier.align(Alignment.CenterStart).padding(start = 4.dp).size(48.dp).clickable(role = Role.Button) { if (page != null) page = null else onBack() },
@@ -105,7 +106,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
         }
         androidx.compose.runtime.key(page) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             when (page) {
@@ -151,10 +152,13 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
                         Text(if (xf == 0) "Off" else "$xf s", color = tint.muted, fontSize = 14.sp)
                     }
                     Text("Overlap the end of a song with the start of the next. Not used on repeat one.", color = tint.muted, fontSize = 13.sp)
-                    Slider(
-                        value = xf.toFloat(), onValueChange = { AppSettings.changeCrossfade(Math.round(it)) },
-                        valueRange = 0f..12f, steps = 11,
-                        colors = SliderDefaults.colors(thumbColor = tint.accent, activeTrackColor = tint.accent, inactiveTrackColor = tint.text.copy(alpha = 0.18f)),
+                    Spacer(Modifier.height(6.dp))
+                    CrossfadeSlider(
+                        value = xf,
+                        range = 0..12,
+                        color = tint.accent,
+                        trackColor = tint.text.copy(alpha = 0.18f),
+                        onValueChange = { AppSettings.changeCrossfade(it) },
                     )
                 }
                 GroupTitle("Volume normalisation")
@@ -342,6 +346,47 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
             Spacer(Modifier.height(24.dp))      // no dock on this page, so only a little room at the end
         }
         }
+    }
+}
+
+@Composable
+private fun CrossfadeSlider(
+    value: Int,
+    range: IntRange,
+    color: Color,
+    trackColor: Color,
+    onValueChange: (Int) -> Unit,
+) {
+    val span = (range.last - range.first).coerceAtLeast(1).toFloat()
+    val fraction = ((value - range.first) / span).coerceIn(0f, 1f)
+    fun snap(x: Float, width: Float): Int {
+        val f = if (width > 0f) (x / width).coerceIn(0f, 1f) else 0f
+        return (range.first + Math.round(f * span)).coerceIn(range.first, range.last)
+    }
+    androidx.compose.foundation.Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .pointerInput(range) {
+                androidx.compose.foundation.gestures.detectTapGestures { offset ->
+                    onValueChange(snap(offset.x, size.width.toFloat()))
+                }
+            }
+            .pointerInput(range) {
+                androidx.compose.foundation.gestures.detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    onValueChange(snap(change.position.x, size.width.toFloat()))
+                }
+            },
+    ) {
+        val trackH = 4.dp.toPx()
+        val thumbR = 8.dp.toPx()
+        val cy = size.height / 2f
+        val radius = androidx.compose.ui.geometry.CornerRadius(trackH / 2f)
+        val thumbX = thumbR + (size.width - thumbR * 2f) * fraction
+        drawRoundRect(trackColor, androidx.compose.ui.geometry.Offset(0f, cy - trackH / 2f), androidx.compose.ui.geometry.Size(size.width, trackH), radius)
+        drawRoundRect(color, androidx.compose.ui.geometry.Offset(0f, cy - trackH / 2f), androidx.compose.ui.geometry.Size(size.width * fraction, trackH), radius)
+        drawCircle(color, thumbR, androidx.compose.ui.geometry.Offset(thumbX, cy))
     }
 }
 

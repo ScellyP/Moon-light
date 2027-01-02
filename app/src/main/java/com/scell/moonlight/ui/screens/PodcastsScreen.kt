@@ -59,13 +59,13 @@ fun PodcastChannelScreen(channelId: String, onBack: () -> Unit) {
     LaunchedEffect(Unit) { PodcastHub.refresh() }
     val c = PodcastHub.channels.firstOrNull { it.id == channelId }
     if (c == null) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Box(Modifier.size(56.dp).clickable(role = Role.Button, onClick = onBack), contentAlignment = Alignment.Center) { Icon(MoonIcons.ChevLeft, "Back", tint = tint.text, modifier = Modifier.size(26.dp)) }
         }
         return
     }
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.padding(start = 4.dp).size(48.dp).clickable(role = Role.Button, onClick = onBack), contentAlignment = Alignment.Center) {
                 Icon(MoonIcons.ChevLeft, "Back", tint = tint.text, modifier = Modifier.size(26.dp))
@@ -177,7 +177,7 @@ fun PodcastsScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
     val tint = LocalTint.current
     var input by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { PodcastHub.refresh() }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(56.dp)) {
             Box(
                 Modifier.align(Alignment.CenterStart).padding(start = 4.dp).size(48.dp).clickable(role = Role.Button, onClick = onBack),

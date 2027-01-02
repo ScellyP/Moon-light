@@ -4,9 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -18,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -43,14 +46,24 @@ fun AccentPicker() {
         Text("Accent colour", color = tint.text, fontSize = 17.sp, fontWeight = FontWeight.Medium)
         Text("Buttons, switches and highlights. Overrides the cover colour for these.", color = tint.muted, fontSize = 13.sp)
         FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                "Default", color = if (AppSettings.accentColor == 0) tint.accent else tint.text, fontSize = 13.sp,
-                modifier = Modifier.clip(CircleShape).border(1.dp, tint.text.copy(alpha = 0.35f), CircleShape)
-                    .clickable(role = Role.Button) { AppSettings.changeAccentColor(0) }.padding(horizontal = 14.dp, vertical = 10.dp),
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .height(40.dp)
+                    .clip(CircleShape)
+                    .border(1.dp, tint.text.copy(alpha = 0.35f), CircleShape)
+                    .clickable(role = Role.Button) { AppSettings.changeAccentColor(0) }
+                    .padding(horizontal = 14.dp),
+            ) {
+                Text(
+                    "Default",
+                    color = if (AppSettings.accentColor == 0) tint.accent else tint.text,
+                    fontSize = 13.sp,
+                )
+            }
             AccentPalette.presets.forEach { sw ->
                 val on = AppSettings.accentColor == sw.argb
-                androidx.compose.foundation.layout.Box(
+                Box(
                     Modifier.size(40.dp).clip(CircleShape).background(Color(sw.argb))
                         .border(if (on) 3.dp else 0.dp, tint.text, CircleShape)
                         .clickable(role = Role.Button) { AppSettings.changeAccentColor(sw.argb) },

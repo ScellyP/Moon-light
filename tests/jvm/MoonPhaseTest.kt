@@ -26,6 +26,11 @@ fun main() {
                 check(info.name == "Waning Crescent", "$tzId $iso expected Waning Crescent, got ${info.name} (fraction=${info.fraction})")
                 val path = MoonPhase.litPath(info.fraction, 100.0, 100.0, 85.0)
                 check(path.isNotEmpty(), "$tzId $iso expected non-empty litPath for ${info.name}")
+                // Waning crescent on 2027-01-02 must be on the left (limbSweep=0) and ~20-25% lit (rx >= 0.4 * r).
+                check(path.contains("A 85.0 85.0 0 0 0 100.0 185.0"), "$tzId $iso expected left-side limb arc, got $path")
+                val rxMatch = Regex("""185\.0 A ([0-9.]+) 85\.0 0 0 1 100\.0 15\.0 Z""").find(path)
+                val rx = rxMatch?.groupValues?.get(1)?.toDoubleOrNull() ?: -1.0
+                check(rx >= 34.0, "$tzId $iso crescent too wide (looks nearly half-lit): rx=$rx in $path")
             }
         }
 

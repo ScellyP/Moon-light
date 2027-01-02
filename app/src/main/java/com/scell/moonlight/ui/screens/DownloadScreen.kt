@@ -173,65 +173,30 @@ fun DownloadScreen(vm: PlayerViewModel = activityViewModel()) {
             // The paste button (or the wizard step in progress) comes first, so it is always in reach.
             item(key = "stage") { Stage(playlistNames, vm) }
             if (batches.isNotEmpty()) downloadsList(batches, downloader, { b, i -> editing = b to i }, { name -> addFor = name }) { batches = readBatches(downloader.bulkStateJson()) }
-            else if (step == Step.PASTE) item(key = "dl-empty") { DownloadsEmptyState() }
         }
     }
 }
 
-@Composable
-private fun DownloadsEmptyState() {
-    val tint = LocalTint.current
-    Column(Modifier.fillMaxWidth().padding(top = 28.dp)) {
-        Text("Downloads", color = tint.text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(tint.text.copy(alpha = 0.06f))
-                .padding(horizontal = 20.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(MoonIcons.Download, contentDescription = null, tint = tint.muted, modifier = Modifier.size(32.dp))
-            Text("No downloads yet", color = tint.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-            Text(
-                "Paste a YouTube or Spotify link above, or search with @ in Search.",
-                color = tint.muted, fontSize = 13.sp, textAlign = TextAlign.Center,
-            )
-        }
-    }
-}
-
-/** All downloads started from search as one compact list: a summary line, then one row per song. */
+/** All downloads started from search as one compact list: one row per song. */
 private fun androidx.compose.foundation.lazy.LazyListScope.downloadsList(batches: List<QueueBatch>, downloader: SongDownloader, onEdit: (String, Int) -> Unit, onAddToPlaylist: (String) -> Unit, onChange: () -> Unit) {
     val rows = batches.flatMap { b -> b.items.mapIndexed { i, it -> Triple(b, i, it) } }
-    item(key = "dl-head") {
-        val tint = LocalTint.current
-        val active = rows.count { it.third.state == "downloading" }
-        val queued = rows.count { it.third.state != "downloading" && it.third.state != "done" && it.third.state != "skipped" && it.third.state != "failed" && it.third.state != "cancelled" }
-        val done = rows.count { it.third.state == "done" || it.third.state == "skipped" }
-        val failed = rows.count { it.third.state == "failed" }
-        val summary = listOfNotNull(
-            "$active downloading".takeIf { active > 0 }, "$queued waiting".takeIf { queued > 0 },
-            "$done done".takeIf { done > 0 }, "$failed failed".takeIf { failed > 0 },
-        ).joinToString(" · ").ifEmpty { "Nothing running" }
-        val running = batches.any { !it.finished }
-        Column(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Downloads", color = tint.text, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+    val running = batches.any { !it.finished }
+    val hasFinished = batches.any { it.finished }
+    if (running || hasFinished) {
+        item(key = "dl-actions") {
+            val tint = LocalTint.current
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), horizontalArrangement = Arrangement.End) {
                 if (running) Text(
                     "Cancel all", color = tint.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clickable(role = Role.Button) {
                         batches.filter { !it.finished && !it.cancelled }.forEach { downloader.cancelBulkDownload(it.id) }; onChange()
                     }.padding(vertical = 8.dp, horizontal = 4.dp),
                 )
-                if (batches.any { it.finished }) Text(
+                if (hasFinished) Text(
                     "Clear", color = tint.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clickable(role = Role.Button) { downloader.clearFinishedBulk(); onChange() }.padding(vertical = 8.dp, horizontal = 4.dp),
                 )
             }
-            Text(summary, color = tint.muted, fontSize = 13.sp)
         }
     }
     items(rows.size, key = { "dl-" + rows[it].first.id + "-" + rows[it].second }) { n ->
@@ -317,7 +282,6 @@ private fun Stage(playlists: List<String>, vm: PlayerViewModel) {
                     val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() ?: ""
                     w.pasteText(text)
                 }
-                if (w.message.isNotEmpty()) Text(w.message, color = tint.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
             }
             Step.DOWNLOAD -> {
                 if (item != null && item.state == "failed") {

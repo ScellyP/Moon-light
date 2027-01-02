@@ -34,6 +34,8 @@ class LanSyncClient {
         port: Int,
         expectedCertSha256: String? = null,
         expectedCertPrefix: String? = null,
+        connectTimeoutMs: Int = 10_000,
+        readTimeoutMs: Int = 30_000,
     ): PublicInfo {
         val observed = arrayOfNulls<String>(1)
         val conn = openPinned(
@@ -41,6 +43,8 @@ class LanSyncClient {
             method = "GET",
             expectedSha256 = expectedCertSha256,
             expectedPrefix = expectedCertPrefix,
+            connectTimeoutMs = connectTimeoutMs,
+            readTimeoutMs = readTimeoutMs,
             observedShaOut = observed,
         )
         return try {
@@ -307,6 +311,7 @@ class LanSyncClient {
         expectedSha256: String? = null,
         expectedPrefix: String? = null,
         token: String? = null,
+        connectTimeoutMs: Int = 10_000,
         readTimeoutMs: Int = 30_000,
         observedShaOut: Array<String?>? = null,
     ): HttpsURLConnection {
@@ -342,7 +347,7 @@ class LanSyncClient {
             sslSocketFactory = ssl.socketFactory
             hostnameVerifier = verifier
             requestMethod = method
-            connectTimeout = 10_000
+            connectTimeout = connectTimeoutMs
             readTimeout = readTimeoutMs
             useCaches = false
             if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")

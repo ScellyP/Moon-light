@@ -68,6 +68,7 @@ import com.scell.moonlight.ui.theme.Tint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.DateFormat
 import java.util.Date
 
@@ -123,22 +124,33 @@ fun LanSyncSection() {
     val nearbyPcs = LanSyncCoordinator.discovered.filterNot { LanSyncCoordinator.isAlreadyPaired(it, peers) }
 
     // Which paired PCs answer right now, asked again every 5 s while this screen is open.
-    // null = the first check has not finished yet.
-    var lanOn by remember { mutableStateOf(true) }
-    val reachable by produceState<Set<String>?>(initialValue = null, peers) {
+    // reachable == null means the first check has not finished yet; always times out so it never stays stuck on "Checking...".
+    val probeState by produceState<Pair<Boolean, Set<String>?>>(initialValue = true to null, peers) {
         while (true) {
-            value = withContext(Dispatchers.IO) {
-                lanOn = LanSyncCoordinator.isWifiOrHotspotActive(context.applicationContext)
-                if (!lanOn) emptySet() else peers.filter { peer ->
-                    val live = LanSyncCoordinator.livePeerFor(peer)
-                    runCatching {
-                        LanSyncClient().fetchPublicInfo(live.host, live.port, expectedCertSha256 = live.certSha256)
-                    }.getOrNull()?.deviceId == peer.deviceId
-                }.map { it.deviceId }.toSet()
+            val result = withTimeoutOrNull(4_000L) {
+                withContext(Dispatchers.IO) {
+                    val active = LanSyncCoordinator.isWifiOrHotspotActive(context.applicationContext)
+                    val found = if (!active) emptySet() else peers.filter { peer ->
+                        val live = LanSyncCoordinator.livePeerFor(peer)
+                        runCatching {
+                            LanSyncClient().fetchPublicInfo(
+                                live.host,
+                                live.port,
+                                expectedCertSha256 = live.certSha256,
+                                connectTimeoutMs = 2_500,
+                                readTimeoutMs = 2_500,
+                            )
+                        }.getOrNull()?.deviceId == peer.deviceId
+                    }.map { it.deviceId }.toSet()
+                    active to found
+                }
             }
+            value = result ?: (value.first to emptySet())
             delay(5_000)
         }
     }
+    val lanOn = probeState.first
+    val reachable = probeState.second
     val online = peers.filter { reachable?.contains(it.deviceId) == true }
     val statusChecking = Color(0xFFF2C94C)
     val statusOnline = Color(0xFF1DB954)
