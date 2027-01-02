@@ -117,7 +117,7 @@ It is a **learning project**. I built it to learn how an Android app, native UI,
 ### Settings, Phone Sync & updates
 - **Phone Sync (Android ↔ Windows)**: connect once to **[Moonlight for Windows](https://github.com/ScellyP/Moon-light-Windows)** via QR or 6-digit code in **Settings → Phone Sync** to automatically keep playlists and missing playlist songs in sync over Wi-Fi *(Windows version is still in testing and might have bugs)*.
 - Full-screen **Settings** hub (`Content and display`, `Colours`, `Playback`, `Downloads`, `YouTube Music`, `Podcasts`, `Import from Spotify`, `Open a playlist file`, `Library`, `Phone Sync`, `About and updates`).
-- **In-app & background updates**: checks `ScellyP/Moon-light` GitHub Releases on launch and roughly every 6 hours (`UpdateJobService`), verifies APK size and SHA-256 checksum, and opens Android's installer when ready.
+- **In-app & background updates**: checks `ScellyP/Moon-light` GitHub Releases on launch and roughly every 6 hours (`UpdateJobService`), verifies APK size and SHA-256 checksum, opens Android's installer when ready, and links directly to the GitHub repository in **Settings → About and updates**.
 
 ---
 
