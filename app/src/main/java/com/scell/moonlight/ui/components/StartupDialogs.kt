@@ -130,7 +130,8 @@ fun StartupDialogs() {
             confirmButton = { TextButton(onClick = { finish(true) }) { Text("Save", color = tint.accent) } },
             dismissButton = { TextButton(onClick = { finish(false) }) { Text("Skip", color = tint.muted) } },
         )
-    } else notes?.let { blocks ->
+    } else if (notes != null) {
+        val blocks = notes ?: return
         AlertDialog(
             onDismissRequest = { prefs.edit().putString("whatsNewSeen", version).apply(); notes = null },
             containerColor = androidx.compose.ui.graphics.lerp(tint.bg, tint.text, 0.10f),
