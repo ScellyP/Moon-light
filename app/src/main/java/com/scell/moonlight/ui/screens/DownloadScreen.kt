@@ -63,6 +63,7 @@ import com.scell.moonlight.ui.components.UrlImage
 import com.scell.moonlight.ui.icons.MoonIcons
 import com.scell.moonlight.ui.navigation.LocalBottomChromeHeight
 import com.scell.moonlight.ui.theme.LocalTint
+import com.scell.moonlight.ui.theme.ScreenHorizontalPadding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -96,7 +97,7 @@ fun DownloadScreen(vm: PlayerViewModel = activityViewModel()) {
     val tint = LocalTint.current
     if (!com.scell.moonlight.player.AppSettings.hasDownloader) {
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp),
+            Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = ScreenHorizontalPadding, vertical = 14.dp),
         ) {
             Text("Download songs", color = tint.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 12.dp))
             DownloaderExtensionCard()
@@ -160,7 +161,7 @@ fun DownloadScreen(vm: PlayerViewModel = activityViewModel()) {
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = ScreenHorizontalPadding, end = if (showCancel) 8.dp else ScreenHorizontalPadding, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Download songs", color = tint.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             if (showCancel) {
                 Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { DownloadWizard.leave() }, contentAlignment = Alignment.Center) {
@@ -168,10 +169,36 @@ fun DownloadScreen(vm: PlayerViewModel = activityViewModel()) {
                 }
             }
         }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = LocalBottomChromeHeight.current + 16.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = ScreenHorizontalPadding, end = ScreenHorizontalPadding, bottom = LocalBottomChromeHeight.current + 16.dp)) {
             // The paste button (or the wizard step in progress) comes first, so it is always in reach.
             item(key = "stage") { Stage(playlistNames, vm) }
             if (batches.isNotEmpty()) downloadsList(batches, downloader, { b, i -> editing = b to i }, { name -> addFor = name }) { batches = readBatches(downloader.bulkStateJson()) }
+            else if (step == Step.PASTE) item(key = "dl-empty") { DownloadsEmptyState() }
+        }
+    }
+}
+
+@Composable
+private fun DownloadsEmptyState() {
+    val tint = LocalTint.current
+    Column(Modifier.fillMaxWidth().padding(top = 28.dp)) {
+        Text("Downloads", color = tint.text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tint.text.copy(alpha = 0.06f))
+                .padding(horizontal = 20.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(MoonIcons.Download, contentDescription = null, tint = tint.muted, modifier = Modifier.size(32.dp))
+            Text("No downloads yet", color = tint.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text(
+                "Paste a YouTube or Spotify link above, or search with @ in Search.",
+                color = tint.muted, fontSize = 13.sp, textAlign = TextAlign.Center,
+            )
         }
     }
 }

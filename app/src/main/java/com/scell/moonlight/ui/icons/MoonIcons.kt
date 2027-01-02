@@ -175,4 +175,60 @@ object MoonIcons {
     val CircleMinus: ImageVector by lazy { build("circle_minus", false, "M2.4000000000000004 12a9.6 9.6 0 1 0 19.2 0a9.6 9.6 0 1 0 -19.2 0", "M7.6 12h8.8") }
     val Settings: ImageVector by lazy { build("settings", false, "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z", "M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0") }
     val Check: ImageVector by lazy { build("check", false, "m5 12.5 4.5 4.5L19 7.5") }
+
+    /** Distinct icons for Settings menu rows (same 1.75 round-cap stroke style). */
+    val PlayCircle: ImageVector by lazy {
+        build(
+            "play_circle", false,
+            "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18",
+            "M10 8.5l6 3.5-6 3.5z",
+        )
+    }
+    val Mic: ImageVector by lazy {
+        build(
+            "mic", false,
+            "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3Z",
+            "M6 11a6 6 0 0 0 12 0",
+            "M12 17v4M9 21h6",
+        )
+    }
+    val Import: ImageVector by lazy {
+        build(
+            "import_icon", false,
+            "M12 3v11m0 0-3.5-3.5M12 14l3.5-3.5",
+            "M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3",
+        )
+    }
+    val File: ImageVector by lazy {
+        build(
+            "file_icon", false,
+            "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z",
+            "M14 3v5h5",
+            "M9 13h6M9 17h4",
+        )
+    }
+    val Library: ImageVector by lazy {
+        build(
+            "library", false,
+            "M5 5v14M9.5 5v14",
+            "M14 6l4.5 12.5",
+            "M3 19h18",
+        )
+    }
+    val Info: ImageVector by lazy {
+        build(
+            "info", false,
+            "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18",
+            "M12 11v5",
+            "M12 8h.01",
+        )
+    }
+    val Link: ImageVector by lazy {
+        build(
+            "link", false,
+            "M9.5 14.5 14.5 9.5",
+            "M10.5 7.5 12 6a4 4 0 0 1 5.7 5.7l-1.5 1.5",
+            "M13.5 16.5 12 18a4 4 0 0 1-5.7-5.7l1.5-1.5",
+        )
+    }
 }

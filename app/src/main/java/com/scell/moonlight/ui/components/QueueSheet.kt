@@ -51,27 +51,24 @@ fun QueueSheet(onDismiss: () -> Unit) {
                 color = tint.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
             val drag = rememberDragReorder(list) { from, to -> PlayerController.moveInQueue(from, to) }
+            val sheetBg = lerp(tint.bg, tint.text, 0.10f)
             LazyColumn(state = list, modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
                 itemsIndexed(ids, key = { i, _ -> keys[i] }) { i, id ->
                     val rowKey = keys[i]
                     val track = PlayerController.trackById(id) ?: return@itemsIndexed
                     val current = i == state.queueIndex
-                    androidx.compose.foundation.layout.Row(
-                        reorderRowModifier(drag, i).fillMaxWidth().background(lerp(tint.bg, tint.text, 0.10f)),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        SongRow(
-                            track = track,
-                            isCurrent = current,
-                            onClick = { PlayerController.playIndex(i) },
-                            onMore = null,
-                            onQueue = null,
-                            modifier = Modifier.weight(1f),
-                            onRemove = if (current) null else ({ PlayerController.removeFromQueue(id) }),
-                            showCover = true,
-                        )
-                        DragHandle(drag, rowKey, i)
-                    }
+                    SongRow(
+                        track = track,
+                        isCurrent = current,
+                        onClick = { PlayerController.playIndex(i) },
+                        onMore = null,
+                        onQueue = null,
+                        modifier = reorderRowModifier(drag, i).fillMaxWidth(),
+                        onRemove = if (current) null else ({ PlayerController.removeFromQueue(id) }),
+                        showCover = true,
+                        containerColor = sheetBg,
+                        trailing = { DragHandle(drag, rowKey, i) },
+                    )
                 }
             }
         }

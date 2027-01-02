@@ -140,12 +140,27 @@ fun LanSyncSection() {
         }
     }
     val online = peers.filter { reachable?.contains(it.deviceId) == true }
+    val statusChecking = Color(0xFFF2C94C)
+    val statusOnline = Color(0xFF1DB954)
+    val statusOffline = Color(0xFFEB5757)
 
-    val statusColor = when {
-        !lanOn -> Color(0xFFEB5757)
-        busy || (reachable == null && peers.isNotEmpty()) -> Color(0xFFF2C94C)
-        online.isNotEmpty() -> Color(0xFF1DB954)
-        else -> Color(0xFFEB5757)
+    fun peerState(deviceId: String): Int = when {
+        !lanOn -> 0 // offline
+        reachable == null -> 1 // checking
+        reachable?.contains(deviceId) == true -> 2 // online
+        else -> 0 // offline
+    }
+
+    val heroState = when {
+        !lanOn -> 0
+        busy || (reachable == null && peers.isNotEmpty()) -> 1
+        online.isNotEmpty() -> 2
+        else -> 0
+    }
+    val statusColor = when (heroState) {
+        1 -> statusChecking
+        2 -> statusOnline
+        else -> statusOffline
     }
 
     // --- Hero: the device picker's headline, the way Spotify Connect leads with what you're
@@ -198,7 +213,7 @@ fun LanSyncSection() {
         }
         if (peers.isNotEmpty() && LanSyncCoordinator.nextScheduledCheckAtMs > 0L && !busy) {
             Text(
-                text = "Next check ${LanSyncSchedule.formatGmtTime(LanSyncCoordinator.nextScheduledCheckAtMs)}",
+                text = "Next check ${LanSyncSchedule.formatLocalTime(LanSyncCoordinator.nextScheduledCheckAtMs)}",
                 color = tint.muted,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(top = 2.dp),
@@ -255,8 +270,8 @@ fun LanSyncSection() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            val isOnline = reachable?.contains(peer.deviceId) == true
-                            DeviceRowIcon(connected = isOnline, tint = tint)
+                            val pState = peerState(peer.deviceId)
+                            DeviceRowIcon(connected = pState == 2, tint = tint)
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     peer.deviceName,
@@ -268,10 +283,10 @@ fun LanSyncSection() {
                                 )
                                 Text(subtitle, color = tint.muted, fontSize = 12.sp)
                             }
-                            if (isOnline) {
-                                Icon(MoonIcons.Check, contentDescription = "Connected", tint = Color(0xFF1DB954), modifier = Modifier.size(18.dp))
-                            } else {
-                                Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFEB5757)))
+                            when (pState) {
+                                2 -> Icon(MoonIcons.Check, contentDescription = "Connected", tint = statusOnline, modifier = Modifier.size(18.dp))
+                                1 -> Box(Modifier.size(8.dp).clip(CircleShape).background(statusChecking))
+                                else -> Box(Modifier.size(8.dp).clip(CircleShape).background(statusOffline))
                             }
                         }
                         AnimatedVisibility(visible = expanded, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {

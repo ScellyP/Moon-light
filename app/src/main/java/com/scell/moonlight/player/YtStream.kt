@@ -129,19 +129,27 @@ object YtStream {
     private const val VR_VERSION = "1.60.19"
     private const val VR_AGENT = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
 
-    /** The cover as JPEG bytes (at most 512 px), fetched from the network. Blocking. */
+    /** Upgrades low-resolution Googleusercontent / YouTube Music thumbnail URLs (e.g. w120-h120) for Now Playing. */
+    private fun highResCoverUrl(url: String): String {
+        if (!url.contains("googleusercontent.com") && !url.contains("ggpht.com")) return url
+        val resizedW = Regex("""=w\d+-h\d+""").replace(url, "=w1080-h1080")
+        return if (resizedW != url) resizedW else Regex("""=s\d+""").replace(url, "=s1080")
+    }
+
+    /** The cover as JPEG bytes (at most 1080 px), fetched from the network. Blocking. */
     fun loadCover(id: String): ByteArray? {
-        val link = covers[id] ?: return null
+        val rawLink = covers[id] ?: return null
+        val link = highResCoverUrl(rawLink)
         return try {
             val conn = (URL(link).openConnection() as HttpURLConnection).apply { connectTimeout = 8000; readTimeout = 8000 }
             val raw = conn.inputStream.use { it.readBytes() }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
             var sample = 1
-            while (bounds.outWidth / (sample * 2) >= 512 && bounds.outHeight / (sample * 2) >= 512) sample *= 2
+            while (bounds.outWidth / (sample * 2) >= 1080 && bounds.outHeight / (sample * 2) >= 1080) sample *= 2
             val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
             val out = ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.JPEG, 88, out)
+            bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
             out.toByteArray()
         } catch (e: Exception) { null }
     }

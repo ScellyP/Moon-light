@@ -38,6 +38,7 @@ const groups = [
   { name: 'undo trim', sources: [src('TrimUndo.kt'), test('TrimUndoTest.kt')], mains: ['TrimUndoTestKt'] },
   { name: 'cover fitting maths', sources: [path.join(root, 'app/src/main/java/com/scell/moonlight/player/ThumbnailMath.kt'), test('ThumbnailMathTest.kt')], mains: ['ThumbnailMathTestKt'] },
   { name: 'lan sync schedule', sources: [src('sync/LanSyncSchedule.kt'), test('LanSyncScheduleTest.kt')], mains: ['LanSyncScheduleTestKt'] },
+  { name: 'moon phase', sources: [src('player/MoonPhase.kt'), test('MoonPhaseTest.kt')], mains: ['MoonPhaseTestKt'] },
   { name: 'chapters', needsJson: true, sources: [src('Chapters.kt'), test('ChaptersTest.kt')], mains: ['ChaptersTestKt'] },
 ];
 

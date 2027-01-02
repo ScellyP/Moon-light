@@ -183,29 +183,31 @@ object PlayerController {
     // ---- commands ---------------------------------------------------------------------------------
 
     /** Plays [startId] and queues [ids] (the visible list) around it. */
-    fun play(ids: List<String>, startId: String) {
+    fun play(ids: List<String>, startId: String, source: String? = null) {
         if (VolumeGuard.refuse(appContext)) return          // media volume is 0: nothing starts
+        state.sourceList = source
         queue.buildFrom(ids, startId)
         if (!queue.shuffle) queue.jumpTo(startId)
         queue.current?.let { load(it) }
     }
 
     /** Plays [startId] (not in the library: a podcast episode, say) starting [ms] into it. */
-    fun playFrom(ids: List<String>, startId: String, ms: Long) {
+    fun playFrom(ids: List<String>, startId: String, ms: Long, source: String? = null) {
         resumeFor = startId to ms
         PodcastHub.played(startId)
-        play(ids, startId)
+        play(ids, startId, source)
     }
 
     /** Plays YouTube Music songs ([ids] are "yt:..." ids) straight from the network, from [startId] on. */
-    fun playOnline(ids: List<String>, startId: String) = play(ids, startId)
+    fun playOnline(ids: List<String>, startId: String) = play(ids, startId, source = null)
 
     /** The shuffle button on a song list: a fresh shuffle of [ids] that does not open with the song just played. */
-    fun startShuffle(ids: List<String>) {
+    fun startShuffle(ids: List<String>, source: String? = null) {
         if (VolumeGuard.refuse(appContext)) return
         val now = android.os.SystemClock.uptimeMillis()
         if (now - lastShuffleStart < 600) return        // a double tap must not restart the shuffle twice
         lastShuffleStart = now
+        state.sourceList = source
         val first = queue.startNewShuffle(ids, state.currentTrack?.id) ?: return
         publishQueue()
         load(first)
@@ -226,11 +228,6 @@ object PlayerController {
 
     fun next() {
         if (VolumeGuard.refuse(appContext)) return
-        if (!state.nextReady) {
-            appContext?.let { android.widget.Toast.makeText(it, "Getting the next song ready...", android.widget.Toast.LENGTH_SHORT).show() }
-            prefetchAhead()         // in case the last try failed: ask again
-            return
-        }
         val id = queue.advance(ignoreRepeatOne = true) ?: return
         load(id)
     }
@@ -398,8 +395,7 @@ object PlayerController {
     }
 
     private fun refreshNextReady() {
-        val n = queue.peekNext()
-        state.nextReady = n == null || !YtStream.isOnline(n) || YtStream.hasLink(n)
+        state.nextReady = queue.peekNext() != null
     }
 
     /** The song that is now current: screen state, queue bookkeeping, history. */
@@ -563,7 +559,8 @@ object PlayerController {
         fun keep(l: List<String>) = l.filter { !YtStream.isOnline(it) }.joinToString("\n")
         resumePrefs()?.edit()
             ?.putString("q_orig", keep(snap.original))?.putString("q_order", keep(snap.order))?.putString("q_played", keep(snap.played))
-            ?.putBoolean("q_shuffle", snap.shuffle)?.putString("q_repeat", snap.repeat.name)?.apply()
+            ?.putBoolean("q_shuffle", snap.shuffle)?.putString("q_repeat", snap.repeat.name)
+            ?.putString("q_source", state.sourceList)?.apply()
     }
 
     private fun savedList(p: android.content.SharedPreferences, key: String): List<String> =
@@ -657,7 +654,9 @@ object PlayerController {
                 ),
                 tracksById.keys, id,
             )
+            state.sourceList = p.getString("q_source", null)
         } else {
+            state.sourceList = null
             queue.buildFrom(listOf(id), id)
             queue.jumpTo(id)
         }

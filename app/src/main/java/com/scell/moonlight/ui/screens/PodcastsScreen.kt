@@ -214,7 +214,7 @@ fun PodcastsScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
                     Text(PodcastHub.message.ifEmpty { "Each channel shows its ${com.scell.moonlight.player.AppSettings.podcastShown} newest episodes you have not listened to." }, color = tint.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     Text(
                         "Check now", color = if (PodcastHub.busy) tint.muted else tint.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable(enabled = !PodcastHub.busy, role = Role.Button) { PodcastHub.checkNow() }.padding(8.dp),
+                        modifier = Modifier.clickable(enabled = !PodcastHub.busy, role = Role.Button) { PodcastHub.checkNow() }.padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
                     )
                 }
             }

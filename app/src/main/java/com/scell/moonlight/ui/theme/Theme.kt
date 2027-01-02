@@ -10,8 +10,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+
+/** Shared outer horizontal screen margin for top-level screens (Home, Search, Download). */
+val ScreenHorizontalPadding = 20.dp
 
 /** Colours follow the playing song's cover ([Tint]); dark scheme only until the light theme returns in Stage 6. */
 @Composable

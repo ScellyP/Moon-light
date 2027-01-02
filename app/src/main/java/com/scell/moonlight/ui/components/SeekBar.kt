@@ -107,11 +107,10 @@ fun SeekBar(
         val trackH = 4.dp.toPx() + 2.dp.toPx() * grow
         val thumbR = 6.dp.toPx()
         val cy = size.height / 2
-        val left = thumbR
-        val width = size.width - thumbR * 2
         val radius = CornerRadius(trackH / 2)
-        drawRoundRect(color.copy(alpha = 0.30f), Offset(left, cy - trackH / 2), Size(width, trackH), radius)
-        drawRoundRect(color, Offset(left, cy - trackH / 2), Size(width * shown, trackH), radius)
-        if (enabled) drawCircle(color, thumbR + 3.dp.toPx() * grow, Offset(left + width * shown, cy))
+        val thumbX = thumbR + (size.width - thumbR * 2) * shown
+        drawRoundRect(color.copy(alpha = 0.30f), Offset(0f, cy - trackH / 2), Size(size.width, trackH), radius)
+        drawRoundRect(color, Offset(0f, cy - trackH / 2), Size(size.width * shown, trackH), radius)
+        if (enabled) drawCircle(color, thumbR + 3.dp.toPx() * grow, Offset(thumbX, cy))
     }
 }

@@ -80,7 +80,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             }
             pendingPlay?.let { (path, playlist) ->
                 val ids = (if (playlist.isEmpty()) list else list.filter { t -> t.playlists.any { it.equals(playlist, true) } }).map { it.id }
-                if (path in ids) { pendingPlay = null; PlayerController.play(ids, path) }
+                if (path in ids) { pendingPlay = null; PlayerController.play(ids, path, source = playlist.ifBlank { null }) }
                 else if (!rescanQueued) pendingPlay = null          // not found and no scan left to wait for
             }
             if (rescanQueued) { rescanQueued = false; refresh() }
@@ -96,7 +96,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
-    fun play(track: Track) = PlayerController.play(visibleTracks.value.map { it.id }, track.id)
+    fun play(track: Track) = PlayerController.play(visibleTracks.value.map { it.id }, track.id, source = _selectedList.value)
 
     companion object {
         /** The two virtual lists the Songs tab can show besides All songs and the playlists. */

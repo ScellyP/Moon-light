@@ -27,11 +27,17 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -61,6 +67,7 @@ import com.scell.moonlight.ui.components.TrackCover
 import com.scell.moonlight.ui.icons.MoonIcons
 import com.scell.moonlight.ui.navigation.LocalBottomChromeHeight
 import com.scell.moonlight.ui.theme.LocalTint
+import com.scell.moonlight.ui.theme.ScreenHorizontalPadding
 import java.util.Calendar
 
 private const val QUICK_TILES = 6
@@ -85,7 +92,19 @@ fun HomeScreen(onOpenList: (String?) -> Unit, onOpenSettings: () -> Unit, onOpen
     val tint = LocalTint.current
     val tracks by vm.tracks.collectAsState()
     val scanning by vm.scanning.collectAsState()
-    val moon = remember { MoonPhase.now() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var moonDayKey by remember { mutableIntStateOf(MoonPhase.dayKey()) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val nowKey = MoonPhase.dayKey()
+                if (nowKey != moonDayKey) moonDayKey = nowKey
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val moon = remember(moonDayKey) { MoonPhase.now() }
     val appContext = LocalContext.current.applicationContext
     LaunchedEffect(YtAccount.status) { YtHome.load(appContext) }
     val likedIds by SongMemory.liked.collectAsState()
@@ -112,9 +131,9 @@ fun HomeScreen(onOpenList: (String?) -> Unit, onOpenSettings: () -> Unit, onOpen
         contentPadding = PaddingValues(bottom = LocalBottomChromeHeight.current + 8.dp),
     ) {
         item(key = "greeting") {
-            Row(Modifier.fillMaxWidth().padding(start = 28.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = ScreenHorizontalPadding, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    greeting() + if (AppSettings.userName.isNotBlank()) "! ${AppSettings.userName.trim()}" else "",
+                    greeting() + if (AppSettings.userName.isNotBlank()) ", ${AppSettings.userName.trim()}" else "",
                     color = tint.text, fontSize = 25.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
@@ -124,7 +143,7 @@ fun HomeScreen(onOpenList: (String?) -> Unit, onOpenSettings: () -> Unit, onOpen
             }
         }
         item(key = "hero") {
-            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp)) {
+            Column(Modifier.padding(start = ScreenHorizontalPadding, end = ScreenHorizontalPadding, top = 4.dp, bottom = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     MoonBadge(moon.fraction, Modifier.size(48.dp))
                     Spacer(Modifier.width(12.dp))
@@ -150,7 +169,7 @@ fun HomeScreen(onOpenList: (String?) -> Unit, onOpenSettings: () -> Unit, onOpen
         }
         if (tiles.isNotEmpty()) {
             item(key = "tiles") {
-                Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(horizontal = ScreenHorizontalPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     tiles.chunked(2).forEach { pair ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             pair.forEach { l ->
@@ -165,7 +184,7 @@ fun HomeScreen(onOpenList: (String?) -> Unit, onOpenSettings: () -> Unit, onOpen
         if (lists.isNotEmpty()) {
             item(key = "lists-h") { ShelfTitle("Constellations") }
             item(key = "lists") {
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LazyRow(contentPadding = PaddingValues(horizontal = ScreenHorizontalPadding), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(lists, key = { it.name ?: "" }) { l ->
                         Card(l, if (l.count == 0) "No songs yet" else "${l.count} ${if (l.count == 1) "song" else "songs"}") { onOpenList(l.name) }
                     }
@@ -182,7 +201,7 @@ fun HomeScreen(onOpenList: (String?) -> Unit, onOpenSettings: () -> Unit, onOpen
             } else {
                 unsortedSongs.firstOrNull()?.id
             }
-            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyRow(contentPadding = PaddingValues(horizontal = ScreenHorizontalPadding), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { Card(all, "Your whole sky") { onOpenList(null) } }
                 item {
                     Card(
@@ -206,7 +225,7 @@ fun HomeScreen(onOpenList: (String?) -> Unit, onOpenSettings: () -> Unit, onOpen
         if (PodcastHub.channels.isNotEmpty()) {
             item(key = "podcast-h") { ShelfTitle("Podcasts") }
             item(key = "podcast-shelf") {
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LazyRow(contentPadding = PaddingValues(horizontal = ScreenHorizontalPadding), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(PodcastHub.channels, key = { it.id }) { c ->
                         val n = c.shown.size
                         Card(HomeList(c.id, c.name, n, PodcastHub.imageId("c:" + c.id)), if (n == 0) "Nothing new" else "$n to listen to") { onOpenPodcasts(c.id) }
@@ -217,7 +236,7 @@ fun HomeScreen(onOpenList: (String?) -> Unit, onOpenSettings: () -> Unit, onOpen
         for ((si, shelf) in YtHome.shelves.withIndex()) {
             item(key = "ytm-h-$si") { ShelfTitle(shelf.title) }
             item(key = "ytm-$si") {
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LazyRow(contentPadding = PaddingValues(horizontal = ScreenHorizontalPadding), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     itemsIndexed(shelf.tracks, key = { i, t -> "$i-" + t.videoId }) { i, t ->
                         Column(Modifier.width(138.dp).bounceClick(role = Role.Button, scaleTo = 0.95f) { YtStream.play(shelf.tracks, i) }) {
                             Box(Modifier.size(138.dp).clip(RoundedCornerShape(6.dp)).background(tint.text.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
@@ -240,7 +259,7 @@ fun HomeScreen(onOpenList: (String?) -> Unit, onOpenSettings: () -> Unit, onOpen
 private fun ShelfTitle(text: String) {
     Text(
         text, color = LocalTint.current.text, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp),
+        modifier = Modifier.padding(start = ScreenHorizontalPadding, end = ScreenHorizontalPadding, top = 22.dp, bottom = 10.dp),
     )
 }
 

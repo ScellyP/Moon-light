@@ -4,6 +4,12 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
 import android.graphics.BitmapFactory
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -47,7 +53,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -85,8 +93,6 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     var showQueue by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
 
-    val vm = com.scell.moonlight.ui.activityViewModel()
-    val listName by vm.selectedList.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     Column(
         Modifier.fillMaxSize()
@@ -100,18 +106,21 @@ fun NowPlayingScreen(onBack: () -> Unit) {
         ) {
             IconTap(MoonIcons.ChevDown, "Back to songs", tint.text, onBack)
             val episode = track != null && com.scell.moonlight.player.PodcastHub.isEpisode(track.id)
+            val sourceList = state.sourceList
+            val isVirtualList = com.scell.moonlight.player.PlayerViewModel.isVirtual(sourceList)
             val source = when {
                 track == null -> ""
                 episode -> "Playing from Podcast"
                 com.scell.moonlight.player.YtStream.isOnline(track.id) -> "Playing from YouTube Music"
-                listName != null -> "Playing from Playlist"
+                sourceList != null && !isVirtualList -> "Playing from Playlist"
                 else -> "Playing from Library"
             }
             val sourceName = when {
                 track == null -> ""
                 episode -> track.artist
                 com.scell.moonlight.player.YtStream.isOnline(track.id) -> "Similar songs"
-                else -> listName ?: "All songs"
+                isVirtualList -> com.scell.moonlight.player.PlayerViewModel.listTitle(sourceList)
+                else -> sourceList ?: "All songs"
             }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(source, color = tint.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -224,9 +233,8 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                         onClick = { PlayerController.togglePlay() },
                     ),
             ) {
-                if (state.loading) androidx.compose.material3.CircularProgressIndicator(
-                    modifier = Modifier.size(30.dp), strokeWidth = 2.5.dp, color = tint.bg,
-                ) else androidx.compose.animation.Crossfade(state.isPlaying, animationSpec = androidx.compose.animation.core.tween(160), label = "play-pause") { playing ->
+                if (state.loading) ButtonSpinner(color = tint.bg, modifier = Modifier.size(30.dp))
+                else androidx.compose.animation.Crossfade(state.isPlaying, animationSpec = androidx.compose.animation.core.tween(160), label = "play-pause") { playing ->
                     Icon(
                         if (playing) MoonIcons.PauseSolid else MoonIcons.PlaySolid,
                         contentDescription = if (playing) "Pause" else "Play",
@@ -340,6 +348,28 @@ private fun CoverPager(modifier: Modifier = Modifier) {
             }
         }
         }
+    }
+}
+
+@Composable
+private fun ButtonSpinner(color: Color, modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "play-spinner")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing)),
+        label = "play-spinner-angle",
+    )
+    Canvas(modifier) {
+        val strokePx = 3.dp.toPx()
+        drawCircle(color = color.copy(alpha = 0.25f), style = Stroke(width = strokePx))
+        drawArc(
+            color = color,
+            startAngle = angle,
+            sweepAngle = 220f,
+            useCenter = false,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+        )
     }
 }
 

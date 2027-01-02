@@ -1,5 +1,6 @@
 package com.scell.moonlight.sync
 
+import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -39,6 +40,10 @@ object LanSyncSchedule {
         fmt.timeZone = TimeZone.getTimeZone("GMT")
         return fmt.format(Date(epochMs))
     }
+
+    /** Formats [epochMs] in the device's local timezone and 12h/24h time format. */
+    fun formatLocalTime(epochMs: Long): String =
+        DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(epochMs))
 
     fun isLocalNetworkInterfaceName(rawName: String): Boolean {
         val name = rawName.trim()

@@ -69,7 +69,9 @@ import com.scell.moonlight.ui.components.TrackCover
 import com.scell.moonlight.ui.components.highlighted
 import com.scell.moonlight.ui.icons.MoonIcons
 import com.scell.moonlight.ui.navigation.LocalBottomChromeHeight
+import com.scell.moonlight.player.PlaylistCoverStore
 import com.scell.moonlight.ui.theme.LocalTint
+import com.scell.moonlight.ui.theme.ScreenHorizontalPadding
 import org.json.JSONArray
 
 private const val PREFS = "moonlight_compose_ui"
@@ -112,11 +114,13 @@ fun SearchScreen(onOpenList: (String?) -> Unit, vm: PlayerViewModel = activityVi
 
     val index = remember(tracks) { SongSearch.index(tracks) }
     val recentIds by com.scell.moonlight.player.SongMemory.recent.collectAsState()
-    val rows = remember(tracks, recentIds) {
+    val coverVersion = PlaylistCoverStore.version
+    val rows = remember(tracks, recentIds, coverVersion) {
         val names = com.scell.moonlight.player.PlaylistOps.namesByRecent(tracks, includeUnsorted = true)
         listOf(PlaylistRow(null, "All songs", tracks.size, tracks.firstOrNull()?.id)) + names.map { n ->
             val songs = tracks.filter { n in it.playlists }
-            PlaylistRow(n, n, songs.size, songs.firstOrNull()?.id)
+            val coverId = if (PlaylistCoverStore.has(n)) PlaylistCoverStore.coverId(n) else songs.firstOrNull()?.id
+            PlaylistRow(n, n, songs.size, coverId)
         }
     }
     val q = query.trim()
@@ -174,7 +178,7 @@ fun SearchScreen(onOpenList: (String?) -> Unit, vm: PlayerViewModel = activityVi
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         // The search box: a light pill, as on the page.
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).height(48.dp)
+            Modifier.fillMaxWidth().padding(horizontal = ScreenHorizontalPadding, vertical = 10.dp).height(48.dp)
                 .background(Color(0xFFF1F2F6), RoundedCornerShape(8.dp)).padding(start = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -202,7 +206,7 @@ fun SearchScreen(onOpenList: (String?) -> Unit, vm: PlayerViewModel = activityVi
             }
         }
         if (q.isNotEmpty() && !online) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = ScreenHorizontalPadding).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((key, label) in FILTERS) {
                     val on = filter == key
                     Text(
@@ -222,7 +226,7 @@ fun SearchScreen(onOpenList: (String?) -> Unit, vm: PlayerViewModel = activityVi
         val showBar = hasDownloader && page != null && !page.loading && page.tracks.isNotEmpty() && page.expired == null && page.error == null
         LazyColumn(
             Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = if (showBar) 8.dp else LocalBottomChromeHeight.current + 16.dp),
+            contentPadding = PaddingValues(start = ScreenHorizontalPadding, end = ScreenHorizontalPadding, bottom = if (showBar) 8.dp else LocalBottomChromeHeight.current + 16.dp),
         ) {
             val b = browse
             when {

@@ -21,6 +21,8 @@ class PlayerState {
     var queueSize by mutableIntStateOf(0)
     /** The play order, as song ids. Replaced (never edited) on every change. */
     var queueIds by mutableStateOf<List<String>>(emptyList())
+    /** The playlist (or virtual list like "@liked") the current queue was started from, or null for All songs / Search. */
+    var sourceList by mutableStateOf<String?>(null)
     var connected by mutableStateOf(false)
     /** A streamed song was chosen and is being looked up; it starts by itself. */
     var loading by mutableStateOf(false)

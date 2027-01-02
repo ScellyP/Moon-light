@@ -110,18 +110,18 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPodcasts: () -> Unit = {}, onOpenSp
         ) {
             when (page) {
                 null -> {
-                    if (AppSettings.hasDownloader && !AppSettings.downloadInDock) MenuRow(MoonIcons.Download, "Download songs", "Paste a link, search and downloads", onOpenDownloads)
+                    if (AppSettings.hasDownloader && !AppSettings.downloadInDock) MenuRow(MoonIcons.Link, "Download songs", "Paste a link, search and downloads", onOpenDownloads)
                     MenuRow(MoonIcons.Settings, "Content and display", "Your name • Sky effects • Light theme") { page = "Content and display" }
                     MenuRow(MoonIcons.MoonMusic, "Colours", "Cover colours • Accent colour") { page = "Colours" }
                     MenuRow(MoonIcons.Headphones, "Playback", "Crossfade • Volume • Bluetooth") { page = "Playback" }
-                    MenuRow(MoonIcons.Download, "Downloads", if (AppSettings.hasDownloader) "Downloader extension • Background downloads" else "Install Downloader extension") { page = "Downloads" }
-                    MenuRow(MoonIcons.Queue, "YouTube Music", "Sign in • Sync") { page = "YouTube Music" }
-                    MenuRow(MoonIcons.Headphones, "Podcasts", "Channels • Downloads • Notifications") { page = "Podcasts" }
-                    if (AppSettings.hasDownloader) MenuRow(MoonIcons.Download, "Import from Spotify", "Bring a public playlist or album here", onOpenSpotify)
-                    MenuRow(MoonIcons.PlaylistAdd, "Open a playlist file", ".moonlight file or copied text") { chooseFile = true }
-                    MenuRow(MoonIcons.PlaylistAdd, "Library", "Playlist covers • Duplicates • Backup") { page = "Library" }
-                    MenuRow(MoonIcons.Refresh, "Phone Sync", "Auto-sync playlists and songs with your PC") { page = "Phone Sync" }
-                    MenuRow(MoonIcons.Refresh, "About and updates", "Version • App updates • Credits") { page = "About and updates" }
+                    MenuRow(MoonIcons.Download, "Downloads", if (AppSettings.hasDownloader) "Extension • Background downloads" else "Install Downloader extension") { page = "Downloads" }
+                    MenuRow(MoonIcons.PlayCircle, "YouTube Music", "Sign in • Sync") { page = "YouTube Music" }
+                    MenuRow(MoonIcons.Mic, "Podcasts", "Channels • Downloads • Notifications") { page = "Podcasts" }
+                    if (AppSettings.hasDownloader) MenuRow(MoonIcons.Import, "Import from Spotify", "Bring a public playlist or album here", onOpenSpotify)
+                    MenuRow(MoonIcons.File, "Open a playlist file", ".moonlight file or copied text") { chooseFile = true }
+                    MenuRow(MoonIcons.Library, "Library", "Playlist covers • Duplicates • Backup") { page = "Library" }
+                    MenuRow(MoonIcons.Monitor, "Phone Sync", "Auto-sync playlists and songs with your PC") { page = "Phone Sync" }
+                    MenuRow(MoonIcons.Info, "About and updates", "Version • App updates • Credits") { page = "About and updates" }
                 }
                 "Content and display" -> {
                 NameRow()
@@ -534,7 +534,7 @@ private fun MenuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
         Icon(icon, null, tint = tint.text, modifier = Modifier.size(28.dp))
         Column(Modifier.padding(start = 20.dp)) {
             Text(title, color = tint.text, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = tint.muted, fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(subtitle, color = tint.muted, fontSize = 14.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 }

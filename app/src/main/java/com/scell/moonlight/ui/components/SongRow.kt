@@ -72,6 +72,8 @@ fun SongRow(
     selected: Boolean? = null,
     tokens: List<String> = emptyList(),
     showCover: Boolean = false,
+    containerColor: Color = Color.Unspecified,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val tint = LocalTint.current
     val density = LocalDensity.current
@@ -86,8 +88,9 @@ fun SongRow(
     // The row darkens a touch under the finger.
     val pressSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by pressSource.collectIsPressedAsState()
+    val baseBg = if (containerColor != Color.Unspecified) containerColor else tint.bg
     val rowBg by animateColorAsState(
-        if (pressed) lerp(tint.bg, tint.text, 0.08f) else tint.bg,
+        if (pressed) lerp(baseBg, tint.text, 0.08f) else baseBg,
         androidx.compose.animation.core.tween(if (pressed) 60 else 220), label = "row-press",
     )
 
@@ -191,7 +194,8 @@ fun SongRow(
                 modifier = Modifier.size(44.dp).bounceClick(scaleTo = 0.8f, onClick = onMore),
             ) {
                 Icon(MoonIcons.More, contentDescription = "More options", tint = tint.muted, modifier = Modifier.size(24.dp))
-            } else Spacer(Modifier.width(12.dp))
+            } else if (trailing == null) Spacer(Modifier.width(12.dp))
+            trailing?.invoke()
         }
     }
 }

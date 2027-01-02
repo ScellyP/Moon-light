@@ -15,6 +15,14 @@ object MoonPhase {
 
     data class Info(val fraction: Double, val name: String)
 
+    /** Local calendar-day key (YYYYDDD) used to invalidate cached moon state when the day changes. */
+    fun dayKey(millis: Long = System.currentTimeMillis(), tz: java.util.TimeZone = java.util.TimeZone.getDefault()): Int {
+        val cal = java.util.Calendar.getInstance(tz)
+        cal.timeInMillis = millis
+        return cal.get(java.util.Calendar.YEAR) * 1000 + cal.get(java.util.Calendar.DAY_OF_YEAR)
+    }
+
+    /** Returns the moon phase info for [millis] (UTC epoch milliseconds). */
     fun now(millis: Long = System.currentTimeMillis()): Info {
         val d = (millis - 946728000000L) / 86400000.0          // Date.UTC(2000, 0, 1, 12)
         fun wrap(x: Double) = ((x % 360) + 360) % 360
